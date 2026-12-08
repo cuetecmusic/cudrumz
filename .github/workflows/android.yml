@@ -5,7 +5,12 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "Cudrumz-Pocket-Drum-Machine-PWA.zip"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
       - ".github/workflows/android.yml"
 
 permissions:
@@ -16,20 +21,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Extract project
-        run: |
-          sudo apt-get install -y unzip
-          ZIP=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
-          unzip -q "$ZIP" -d unpacked
-          cp -a unpacked/cudrumz_build/. .
-
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
@@ -37,7 +38,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm install --legacy-peer-deps
-          npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
 
       - name: Configure Capacitor
         run: |
@@ -46,12 +47,12 @@ jobs:
       - name: Build web app
         run: npm run build
 
-      - name: Add Android
+      - name: Add Android platform
         run: npx cap add android
 
-      - name: Landscape orientation
+      - name: Set landscape orientation
         run: |
-          sed -i 's/<activity /<activity android:screenOrientation="landscape" /' android/app/src/main/AndroidManifest.xml
+          sed -i '0,/<activity/s//<activity android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml
 
       - name: Sync Android
         run: npx cap sync android
@@ -62,7 +63,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: Cudrumz-Android-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
