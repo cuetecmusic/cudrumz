@@ -159,7 +159,7 @@ html, body, #root {
   }
 }
 
-/* General landscape layout */
+/* Landscape base */
 @media (orientation: landscape) {
   html, body, #root {
     width: 100%;
@@ -168,6 +168,7 @@ html, body, #root {
   }
 
   .landscape-root {
+    display: flex !important;
     height: 100dvh !important;
     min-height: 0 !important;
     width: 100vw;
@@ -176,6 +177,8 @@ html, body, #root {
   }
 
   .landscape-main {
+    display: flex !important;
+    flex-direction: column !important;
     width: 100% !important;
     max-width: 1440px !important;
     height: 100% !important;
@@ -183,39 +186,41 @@ html, body, #root {
     padding: clamp(7px, 1.1vw, 15px) !important;
     border-radius: 17px !important;
     gap: clamp(5px, .7vw, 10px) !important;
-    justify-content: flex-start !important;
+    overflow: hidden !important;
   }
 
   .landscape-desktop {
     display: flex !important;
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: clamp(5px, .7vw, 10px) !important;
+    flex: 1 1 0 !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    flex-direction: column !important;
+    gap: 5px !important;
+    overflow: hidden !important;
   }
 
   .landscape-desktop > :first-child {
-    flex: 0 0 auto;
+    flex: 0 0 auto !important;
     padding-bottom: 4px !important;
   }
 
-  /* IMPORTANT: Give the main grid a real, bounded height */
   .landscape-desktop > .grid.grid-cols-12 {
     display: grid !important;
     flex: 1 1 0 !important;
     height: 0 !important;
     min-height: 0 !important;
     width: 100% !important;
-    align-self: stretch !important;
     grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
     align-items: stretch !important;
     gap: clamp(6px, .8vw, 12px) !important;
+    overflow: hidden !important;
   }
 
   .landscape-desktop .col-span-3,
   .landscape-desktop .col-span-9 {
     min-height: 0 !important;
     height: 100% !important;
-    gap: clamp(5px, .7vw, 10px) !important;
+    gap: 5px !important;
   }
 
   .landscape-desktop .te-well {
@@ -223,21 +228,25 @@ html, body, #root {
   }
 }
 
-/* Phone landscape: stable three-zone layout */
+/* Landscape phone: fixed sequencer + flexible encoder */
 @media (orientation: landscape) and (max-height: 900px) {
 
-  /* Main grid columns */
+  /* Left side */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-3 {
     grid-column: span 3 / span 3 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
 
+  /* Right side: three rows */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
     grid-column: span 9 / span 9 !important;
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: minmax(190px, 1fr) 30px 154px !important;
+    grid-template-rows: minmax(0, 1fr) 30px 154px !important;
     align-content: stretch !important;
-    justify-content: stretch !important;
     align-items: stretch !important;
     gap: 5px !important;
     height: 100% !important;
@@ -245,7 +254,7 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Zone 1: encoder panel */
+  /* Encoder panel uses only remaining height */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) {
     grid-row: 1 !important;
     display: grid !important;
@@ -258,7 +267,6 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Keep each encoder module within its column */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) > div {
     min-width: 0 !important;
     min-height: 0 !important;
@@ -267,16 +275,16 @@ html, body, #root {
     padding-right: 4px !important;
   }
 
-  /* Zone 2: mode bar */
+  /* Mode bar */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(2) {
     grid-row: 2 !important;
-    height: 30px !important;
-    min-height: 30px !important;
-    max-height: 30px !important;
     display: flex !important;
     flex-wrap: nowrap !important;
     align-items: center !important;
     justify-content: flex-start !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    max-height: 30px !important;
     gap: 3px !important;
     overflow: hidden !important;
   }
@@ -299,14 +307,13 @@ html, body, #root {
     white-space: nowrap !important;
   }
 
-  /* Zone 3: complete StepSequencer */
+  /* Sequencer: track row + pad housing */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) {
     grid-row: 3 !important;
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: 38px 112px !important;
     align-content: start !important;
-    justify-content: stretch !important;
     align-items: start !important;
     gap: 4px !important;
     height: 154px !important;
@@ -315,7 +322,7 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Track selector row */
+  /* Eight track buttons */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(1) {
     grid-row: 1 !important;
     display: grid !important;
@@ -344,7 +351,7 @@ html, body, #root {
     font-size: 8px !important;
   }
 
-  /* Step pad housing */
+  /* Pad housing */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(2) {
     grid-row: 2 !important;
     height: 112px !important;
@@ -356,7 +363,7 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Exactly two rows with eight columns */
+  /* Two rows, eight columns */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(2) > .grid {
     display: grid !important;
     grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
@@ -368,7 +375,7 @@ html, body, #root {
     min-height: 100px !important;
   }
 
-  /* Square pads: unchanged */
+  /* Square pads */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 .te-pad {
     width: 48px !important;
     height: 48px !important;
