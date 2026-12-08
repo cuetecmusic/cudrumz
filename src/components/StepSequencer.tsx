@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { BUILTIN_SAMPLES } from '../audio/sampleBank';
 import { FACTORY_PRESETS } from '../audio/randomizer';
@@ -82,7 +81,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="flex flex-col gap-1.5 sm:gap-2 flex-1 justify-end lg:justify-between min-h-0 select-none"
     >
-      {/* 8-Part Track Strip (Single 8-col row, zero scroll) */}
+      {/* 8-Part Track Strip */}
       <div className="grid grid-cols-8 gap-1 sm:gap-1.5">
         {parts.map((part) => {
           const isSelected = part.id === selectedPartId;
@@ -139,7 +138,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
         })}
       </div>
 
-      {/* 2x8 = 16 Machined TE Step Pads (100% visible without scrolling) */}
+      {/* 16 Square Step Pads */}
       <div className="te-well rounded-lg p-1.5 sm:p-2 flex flex-col justify-center">
         <div className="grid grid-cols-8 gap-1 sm:gap-2">
           {Array.from({ length: 16 }, (_, idx) => {
@@ -241,7 +240,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                     }
                   }
                 }}
-                className={`te-pad relative h-[27px] sm:h-[27px] sm:aspect-auto w-full sm:max-h-none rounded-md p-0.5 sm:p-0.5 flex flex-col items-center justify-between transition-transform duration-75 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5500] ${
+                className={`te-pad relative h-[48px] w-[48px] min-w-[48px] aspect-square justify-self-center rounded-md p-1 flex flex-col items-center justify-between transition-transform duration-75 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5500] ${
                   disabled
                     ? 'opacity-25 cursor-not-allowed'
                     : 'cursor-pointer hover:brightness-110 active:scale-[0.95]'
@@ -251,7 +250,6 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   {topLabel}
                 </span>
 
-                {/* Precision circular TE LED indicator */}
                 <span className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full transition-all ${ledColor}`} />
 
                 <span className="text-[7px] sm:text-[8px] font-mono-tech text-zinc-400 leading-none h-2 truncate max-w-full">
