@@ -7,8 +7,7 @@
     --font-mono: 'IBM Plex Mono', monospace;
   }
 
-  html,
-  body {
+  html, body {
     font-family: var(--font-sans);
     background-color: #0e1013;
     color: #f4f4f5;
@@ -21,9 +20,7 @@
     touch-action: manipulation;
   }
 
-  button,
-  [role="slider"],
-  [role="button"] {
+  button, [role="slider"], [role="button"] {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -32,27 +29,41 @@
   }
 }
 
-.font-display {
-  font-family: var(--font-sans);
-}
+.font-display { font-family: var(--font-sans); }
 
 .font-mono-tech {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* Hardware base */
+/* Hardware styling */
 .te-chassis {
-  background: linear-gradient(180deg, #718fc9 0%, #5878b7 48%, #4969a7 100%);
-  border: 1px solid rgba(220, 235, 255, .42);
+  position: relative;
+  isolation: isolate;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0px, rgba(255,255,255,.018) 1px, transparent 1px, transparent 3px),
+    linear-gradient(145deg, #91a9d5 0%, #6f8fc9 20%, #5274b4 53%, #3f609f 100%);
+  border: 1px solid rgba(226,238,255,.78);
   box-shadow:
-    inset 0 2px 0 rgba(255,255,255,.28),
-    inset 0 -3px 0 rgba(18,39,83,.38),
-    0 18px 48px rgba(0,0,0,.48);
+    inset 0 2px 0 rgba(255,255,255,.62),
+    inset 0 -3px 0 rgba(20,42,82,.48),
+    inset 0 0 0 3px rgba(34,58,101,.26),
+    0 20px 55px rgba(0,0,0,.58),
+    0 0 0 1px rgba(8,18,37,.9);
+}
+
+.te-chassis::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgba(237,245,255,.25);
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: -1;
 }
 
 .te-well {
-  background: #182238;
+  background: linear-gradient(180deg, #111b2d, #1a2942 52%, #111b2d);
   border: 1px solid rgba(8,18,34,.9);
   box-shadow:
     inset 0 3px 8px rgba(0,0,0,.7),
@@ -63,9 +74,7 @@
 .te-oled {
   background: linear-gradient(180deg, #080d17, #101a2b);
   border: 1px solid rgba(210,228,255,.23);
-  box-shadow:
-    inset 0 2px 8px rgba(0,0,0,.8),
-    0 1px 0 rgba(255,255,255,.22);
+  box-shadow: inset 0 2px 8px rgba(0,0,0,.8), 0 1px 0 rgba(255,255,255,.22);
 }
 
 .te-key {
@@ -106,14 +115,6 @@
   transform: translateY(1px);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-  }
-}
-
-/* Cudrumz 2.0 colors */
 :root {
   --cudrumz-blue-hi: #91a9d8;
   --cudrumz-blue: #6484bf;
@@ -125,67 +126,12 @@
 
 html, body, #root {
   min-height: 100%;
-  background:
-    radial-gradient(ellipse at 50% 0%, #243657 0%, #111722 58%, #080c13 100%);
-}
-
-.te-chassis {
-  position: relative;
-  isolation: isolate;
-  background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(255,255,255,.018) 0px,
-      rgba(255,255,255,.018) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    linear-gradient(145deg, #91a9d5 0%, #6f8fc9 20%, #5274b4 53%, #3f609f 100%);
-  border: 1px solid rgba(226,238,255,.78);
-  box-shadow:
-    inset 0 2px 0 rgba(255,255,255,.62),
-    inset 0 -3px 0 rgba(20,42,82,.48),
-    inset 0 0 0 3px rgba(34,58,101,.26),
-    0 20px 55px rgba(0,0,0,.58),
-    0 0 0 1px rgba(8,18,37,.9);
-}
-
-.te-chassis::before {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid rgba(237,245,255,.25);
-  border-radius: 12px;
-  pointer-events: none;
-  z-index: -1;
-}
-
-.te-well {
-  background: linear-gradient(180deg, #111b2d, #1a2942 52%, #111b2d);
-}
-
-.te-oled {
-  background: linear-gradient(180deg, #080d17, #101a2b);
-}
-
-.te-key {
-  color: #e8effb;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.22), transparent 35%),
-    linear-gradient(180deg, #536987 0%, #344965 48%, #253750 100%);
-}
-
-.te-pad {
-  background:
-    radial-gradient(circle at 50% 35%, rgba(255,255,255,.12), transparent 48%),
-    linear-gradient(145deg, #435b7d 0%, #2b3e5b 52%, #1b2a42 100%);
+  background: radial-gradient(ellipse at 50% 0%, #243657 0%, #111722 58%, #080c13 100%);
 }
 
 .te-chassis button[class*="bg-[#ff5500]"],
 .te-chassis button[class*="bg-[#ff6a1a]"] {
-  box-shadow:
-    0 0 12px rgba(255,100,24,.35),
-    inset 0 1px 0 rgba(255,255,255,.3);
+  box-shadow: 0 0 12px rgba(255,100,24,.35), inset 0 1px 0 rgba(255,255,255,.3);
 }
 
 /* Brushed-metal encoder caps */
@@ -204,6 +150,13 @@ html, body, #root {
 
 .te-chassis [role="slider"] svg path {
   filter: drop-shadow(0 0 2px currentColor);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 /* General landscape layout */
@@ -262,110 +215,123 @@ html, body, #root {
   }
 }
 
-/* Phone landscape: compact, separated control zones */
+/* Phone landscape: three clearly separated zones */
 @media (orientation: landscape) and (max-height: 900px) {
 
-  /* Right column: fixed vertical stack */
+  /* Right column: encoder / mode bar / sequencer */
   .landscape-desktop .col-span-9 {
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: flex-start !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) 30px 154px !important;
+    align-content: stretch !important;
+    justify-content: stretch !important;
     align-items: stretch !important;
     gap: 5px !important;
     min-height: 0 !important;
     overflow: hidden !important;
   }
 
-  /* Encoder panel */
-  .landscape-desktop .col-span-9 > .grid.grid-cols-6 {
-    flex: 0 0 180px !important;
-    height: 180px !important;
-    min-height: 180px !important;
-    max-height: 180px !important;
-    padding: 6px !important;
-    gap: 4px !important;
+  /* Zone 1: encoder panel */
+  .landscape-desktop .col-span-9 > :nth-child(1) {
+    grid-row: 1 !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    height: auto !important;
     overflow: hidden !important;
+    padding: 6px !important;
   }
 
-  /* Mode bar */
-  .landscape-desktop .col-span-9 > .flex.flex-wrap {
-    flex: 0 0 27px !important;
-    height: 27px !important;
-    min-height: 27px !important;
-    max-height: 27px !important;
+  /* Zone 2: mode bar */
+  .landscape-desktop .col-span-9 > :nth-child(2) {
+    grid-row: 2 !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    max-height: 30px !important;
+    display: flex !important;
     flex-wrap: nowrap !important;
+    align-items: center !important;
     justify-content: flex-start !important;
     gap: 3px !important;
     overflow: hidden !important;
   }
 
-  .landscape-desktop .col-span-9 > .flex.flex-wrap > div {
+  .landscape-desktop .col-span-9 > :nth-child(2) > div {
+    display: flex !important;
     flex-wrap: nowrap !important;
+    align-items: center !important;
     gap: 3px !important;
   }
 
-  .landscape-desktop .col-span-9 > .flex.flex-wrap button {
-    flex: 0 1 auto !important;
-    height: 24px !important;
-    min-height: 24px !important;
-    max-height: 24px !important;
-    padding-left: 4px !important;
-    padding-right: 4px !important;
+  .landscape-desktop .col-span-9 > :nth-child(2) button,
+  .landscape-desktop .col-span-9 > :nth-child(2) > div > div {
+    height: 26px !important;
+    min-height: 26px !important;
+    max-height: 26px !important;
+    padding-left: 5px !important;
+    padding-right: 5px !important;
     font-size: 8px !important;
     white-space: nowrap !important;
   }
 
-  /* Sequencer wrapper */
-  .landscape-desktop .col-span-9 > .flex.flex-col {
-    flex: 0 0 154px !important;
+  /* Zone 3: complete StepSequencer */
+  .landscape-desktop .col-span-9 > :nth-child(3) {
+    grid-row: 3 !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: 38px 112px !important;
+    align-content: start !important;
+    justify-content: stretch !important;
+    align-items: start !important;
+    gap: 4px !important;
     height: 154px !important;
     min-height: 154px !important;
     max-height: 154px !important;
-    gap: 4px !important;
-    justify-content: flex-start !important;
     overflow: hidden !important;
   }
 
-  /* Eight track buttons */
-  .landscape-desktop .col-span-9 > .flex.flex-col > .grid.grid-cols-8 {
-    flex: 0 0 38px !important;
+  /* Track selector row */
+  .landscape-desktop .col-span-9 > :nth-child(3) > :nth-child(1) {
+    grid-row: 1 !important;
+    display: grid !important;
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+    gap: 4px !important;
     height: 38px !important;
     min-height: 38px !important;
     max-height: 38px !important;
-    gap: 4px !important;
     overflow: hidden !important;
   }
 
-  .landscape-desktop .col-span-9 > .flex.flex-col > .grid.grid-cols-8 > button {
-    width: 100% !important;
+  .landscape-desktop .col-span-9 > :nth-child(3) > :nth-child(1) > button {
     height: 38px !important;
     min-height: 38px !important;
     max-height: 38px !important;
+    min-width: 0 !important;
     padding: 3px 4px !important;
     overflow: hidden !important;
   }
 
-  .landscape-desktop .col-span-9 > .flex.flex-col > .grid.grid-cols-8 > button > div:last-child {
+  .landscape-desktop .col-span-9 > :nth-child(3) > :nth-child(1) > button > div:last-child {
     display: none !important;
   }
 
-  .landscape-desktop .col-span-9 > .flex.flex-col > .grid.grid-cols-8 > button span {
+  .landscape-desktop .col-span-9 > :nth-child(3) > :nth-child(1) span {
     font-size: 8px !important;
   }
 
   /* Step pad housing */
-  .landscape-desktop .col-span-9 .te-well:has(.te-pad) {
-    flex: 0 0 112px !important;
+  .landscape-desktop .col-span-9 > :nth-child(3) > :nth-child(2) {
+    grid-row: 2 !important;
     height: 112px !important;
     min-height: 112px !important;
     max-height: 112px !important;
+    width: 100% !important;
     padding: 5px !important;
     margin: 0 !important;
     overflow: hidden !important;
   }
 
-  /* Two rows of eight pads */
-  .landscape-desktop .col-span-9 .te-well:has(.te-pad) > .grid {
+  /* Exactly two rows with eight columns */
+  .landscape-desktop .col-span-9 > :nth-child(3) > :nth-child(2) > .grid {
     display: grid !important;
     grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
     grid-template-rows: repeat(2, 48px) !important;
@@ -377,7 +343,7 @@ html, body, #root {
   }
 
   /* Square pads */
-  .landscape-desktop .te-pad {
+  .landscape-desktop .col-span-9 .te-pad {
     width: 48px !important;
     height: 48px !important;
     min-width: 48px !important;
@@ -390,7 +356,7 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  .landscape-desktop .te-pad span:nth-child(2) {
+  .landscape-desktop .col-span-9 .te-pad span:nth-child(2) {
     width: 10px !important;
     height: 10px !important;
     min-width: 10px !important;
