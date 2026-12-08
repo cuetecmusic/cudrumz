@@ -1,0 +1,32 @@
+
+name: Prepare Cudrumz Source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract source project
+        run: |
+          unzip -q Cudrumz-Pocket-Drum-Machine-v2.zip -d unpacked
+          rsync -a \
+            --exclude='.github/' \
+            --exclude='.aistudio/' \
+            unpacked/cudrumz_build/ ./
+
+      - name: Commit source files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Move Cudrumz source into repository" || echo "No changes"
+          git push
