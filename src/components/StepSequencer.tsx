@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { BUILTIN_SAMPLES } from '../audio/sampleBank';
 import { FACTORY_PRESETS } from '../audio/randomizer';
@@ -240,7 +241,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                     }
                   }
                 }}
-                className={`te-pad relative h-[46px] sm:h-auto sm:aspect-square w-full sm:max-h-[76px] rounded-md p-1 sm:p-1.5 flex flex-col items-center justify-between transition-transform duration-75 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5500] ${
+                className={`te-pad relative h-[27px] sm:h-[27px] sm:aspect-auto w-full sm:max-h-none rounded-md p-0.5 sm:p-0.5 flex flex-col items-center justify-between transition-transform duration-75 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5500] ${
                   disabled
                     ? 'opacity-25 cursor-not-allowed'
                     : 'cursor-pointer hover:brightness-110 active:scale-[0.95]'
