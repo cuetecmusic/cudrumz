@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { BUILTIN_SAMPLES } from '../audio/sampleBank';
 import { FACTORY_PRESETS } from '../audio/randomizer';
@@ -52,7 +53,7 @@ const QUICK_RANDOM_STYLES: { style: RandomStyle; label: string }[] = [
   { style: 'euclidean', label: 'eucl' },
 ];
 
-const SHORT_PART_CODES = ['bd', 'sd', 'cp', 'ch', 'oh', 'tm', 'pc', 'sy'];
+const SHORT_PART_CODES = ['kick', 'snr', 'clp', 'ch', 'oh', 'tom', 'perc', 'synth'];
 
 export const StepSequencer: React.FC<StepSequencerProps> = ({
   parts,
@@ -79,10 +80,10 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className="flex flex-col gap-1.5 sm:gap-2 flex-1 justify-end lg:justify-between min-h-0 select-none"
+      className="cudrumz-sequencer flex flex-col gap-1.5 sm:gap-2 flex-1 justify-end lg:justify-between min-h-0 select-none"
     >
-      {/* 8-Part Track Strip */}
-      <div className="grid grid-cols-8 gap-1 sm:gap-1.5">
+      {/* Eight compact instrument pads */}
+      <div className="cudrumz-track-pads grid grid-cols-8 gap-1.5 justify-center mx-auto">
         {parts.map((part) => {
           const isSelected = part.id === selectedPartId;
           const isAudible = anySolo ? part.solo : !part.mute;
@@ -102,11 +103,14 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                 onToggleMute(part.id);
               }}
               title={`${part.name} (${sample?.name ?? 'Sample'})`}
-              className={`te-key rounded-md px-1 py-1 sm:px-2 sm:py-1.5 flex flex-col justify-between transition-colors text-left focus-visible:outline-none ${
-                isSelected ? 'ring-1 ring-[#ff5500] bg-[#2c2f39]' : 'hover:bg-[#2c303a]'
+              aria-label={`${part.name}, ${hitCount} aktive Steps`}
+              className={`cudrumz-track-pad te-key rounded-md w-12 h-12 min-w-12 aspect-square p-1 flex flex-col items-center justify-between transition-colors focus-visible:outline-none ${
+                isSelected
+                  ? 'ring-1 ring-[#ff5500] bg-[#2c2f39]'
+                  : 'hover:bg-[#2c303a]'
               }`}
             >
-              <div className="flex items-center justify-between gap-0.5 w-full">
+              <span className="flex items-center justify-between w-full">
                 <span
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     part.mute
@@ -118,21 +122,22 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                           : 'bg-zinc-600'
                   }`}
                 />
-                <span
-                  className={`text-[9.5px] sm:text-[10px] font-mono-tech font-semibold lowercase truncate ${
-                    isAudible ? 'text-zinc-100' : 'text-zinc-500 line-through'
-                  }`}
-                >
-                  <span className="sm:hidden">{SHORT_PART_CODES[part.id] ?? part.shortLabel}</span>
-                  <span className="hidden sm:inline">
-                    {part.id + 1}.{part.shortLabel.toLowerCase()}
-                  </span>
+                <span className="text-[7px] font-mono-tech text-zinc-400">
+                  {String(part.id + 1).padStart(2, '0')}
                 </span>
-              </div>
-              <div className="hidden sm:flex items-center justify-between text-[8.5px] font-mono-tech text-zinc-400 truncate mt-0.5 w-full">
-                <span className="truncate lowercase">{sample?.shortName ?? 'usr'}</span>
-                <span>{hitCount}</span>
-              </div>
+              </span>
+
+              <span
+                className={`text-[9px] font-mono-tech font-semibold lowercase leading-none ${
+                  isAudible ? 'text-zinc-100' : 'text-zinc-500 line-through'
+                }`}
+              >
+                {SHORT_PART_CODES[part.id] ?? part.shortLabel.toLowerCase()}
+              </span>
+
+              <span className="text-[7px] font-mono-tech text-zinc-500 leading-none">
+                {hitCount}
+              </span>
             </button>
           );
         })}
@@ -153,6 +158,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
             if (padMode === 'sequencer' || padMode === 'stepJump') {
               const cell = activePart.steps[idx];
               disabled = !inLoop;
+
               if (isPlayhead) {
                 ledColor = 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)]';
               } else if (cell?.active && inLoop) {
@@ -160,6 +166,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.85)]'
                   : 'bg-[#ff5500] shadow-[0_0_10px_rgba(255,85,0,0.85)]';
               }
+
               bottomLabel = padMode === 'stepJump' ? 'jmp' : cell?.accent ? 'acc' : '';
             } else if (padMode === 'trigger') {
               if (idx < 8) {
@@ -180,7 +187,10 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
             } else if (padMode === 'keyboard' || padMode === 'chord') {
               const note = SCALE_NOTES[idx];
               topLabel = note.label.toLowerCase();
-              bottomLabel = padMode === 'chord' ? 'chd' : `${note.semi >= 0 ? '+' : ''}${note.semi}`;
+              bottomLabel = padMode === 'chord'
+                ? 'chd'
+                : `${note.semi >= 0 ? '+' : ''}${note.semi}`;
+
               ledColor = isPlayhead
                 ? 'bg-white shadow-[0_0_10px_#fff]'
                 : idx === 5
@@ -191,10 +201,9 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                 const preset = FACTORY_PRESETS[idx];
                 topLabel = `0${idx + 1}`;
                 bottomLabel = preset.name.slice(4, 8).toLowerCase();
-                ledColor =
-                  activePresetId === preset.id
-                    ? 'bg-white shadow-[0_0_10px_#fff]'
-                    : 'bg-sky-400 shadow-[0_0_8px_#38bdf8]';
+                ledColor = activePresetId === preset.id
+                  ? 'bg-white shadow-[0_0_10px_#fff]'
+                  : 'bg-sky-400 shadow-[0_0_8px_#38bdf8]';
               } else {
                 const styleItem = QUICK_RANDOM_STYLES[idx - 8];
                 topLabel = 'rnd';
@@ -217,6 +226,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                 onPointerDown={(e) => {
                   e.preventDefault();
                   if (disabled) return;
+
                   if (padMode === 'sequencer') {
                     onToggleStep(selectedPartId, idx, e.shiftKey);
                   } else if (padMode === 'stepJump') {
