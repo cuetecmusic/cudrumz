@@ -199,9 +199,59 @@ html, body, #root {
     overflow: hidden !important;
   }
 
+  /* Compact top header: save vertical room */
   .landscape-desktop > :first-child {
     flex: 0 0 auto !important;
-    padding-bottom: 4px !important;
+    min-height: 0 !important;
+    padding-bottom: 2px !important;
+    gap: 8px !important;
+  }
+
+  .landscape-desktop > :first-child > div:first-child {
+    gap: 8px !important;
+  }
+
+  .landscape-desktop > :first-child h1 {
+    font-size: 16px !important;
+  }
+
+  .landscape-desktop > :first-child > div:first-child > div:nth-child(2) {
+    gap: 7px !important;
+    padding-left: 7px !important;
+  }
+
+  .landscape-desktop > :first-child > div:first-child > div:nth-child(2) > div {
+    transform: scale(.88);
+    transform-origin: center left;
+  }
+
+  /* Random pattern strip */
+  .landscape-desktop > :first-child > div:last-child {
+    gap: 5px !important;
+    padding: 4px 6px !important;
+    border-radius: 7px !important;
+  }
+
+  .landscape-desktop > :first-child > div:last-child button {
+    min-height: 25px !important;
+    height: 25px !important;
+    padding: 3px 7px !important;
+    font-size: 9px !important;
+    gap: 4px !important;
+  }
+
+  .landscape-desktop > :first-child > div:last-child button svg {
+    width: 11px !important;
+    height: 11px !important;
+  }
+
+  .landscape-desktop > :first-child > div:last-child > div {
+    gap: 4px !important;
+    padding: 3px 5px !important;
+  }
+
+  .landscape-desktop > :first-child > div:last-child input {
+    width: 48px !important;
   }
 
   .landscape-desktop > .grid.grid-cols-12 {
@@ -231,7 +281,6 @@ html, body, #root {
 /* Landscape phone: fixed sequencer + flexible encoder */
 @media (orientation: landscape) and (max-height: 900px) {
 
-  /* Left side */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-3 {
     grid-column: span 3 / span 3 !important;
     display: flex !important;
@@ -240,7 +289,6 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Right side: three rows */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
     grid-column: span 9 / span 9 !important;
     display: grid !important;
@@ -254,7 +302,7 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Encoder panel uses only remaining height */
+  /* Encoder panel */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) {
     grid-row: 1 !important;
     display: grid !important;
@@ -307,14 +355,13 @@ html, body, #root {
     white-space: nowrap !important;
   }
 
-  /* Sequencer: track row + pad housing */
+  /* Sequencer: compact centered instrument pads + step pads */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) {
     grid-row: 3 !important;
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: 38px 112px !important;
-    align-content: start !important;
-    align-items: start !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
     gap: 4px !important;
     height: 154px !important;
     min-height: 154px !important;
@@ -322,49 +369,48 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Eight track buttons */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(1) {
-    grid-row: 1 !important;
+  /* Center the eight 48px instrument pads */
+  .cudrumz-track-pads {
     display: grid !important;
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
-    gap: 4px !important;
-    height: 38px !important;
-    min-height: 38px !important;
-    max-height: 38px !important;
+    grid-template-columns: repeat(8, 48px) !important;
+    grid-auto-rows: 48px !important;
+    gap: 6px !important;
+    width: max-content !important;
+    max-width: 100% !important;
+    height: 48px !important;
+    min-height: 48px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    overflow: visible !important;
+  }
+
+  .cudrumz-track-pad {
+    width: 48px !important;
+    height: 48px !important;
+    min-width: 48px !important;
+    min-height: 48px !important;
+    max-width: 48px !important;
+    max-height: 48px !important;
+    padding: 4px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: space-between !important;
     overflow: hidden !important;
   }
 
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(1) > button {
-    height: 38px !important;
-    min-height: 38px !important;
-    max-height: 38px !important;
-    min-width: 0 !important;
-    padding: 3px 4px !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(1) > button > div:last-child {
-    display: none !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(1) span {
-    font-size: 8px !important;
-  }
-
-  /* Pad housing */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(2) {
-    grid-row: 2 !important;
-    height: 112px !important;
-    min-height: 112px !important;
-    max-height: 112px !important;
+  /* Step pad housing */
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > .te-well {
+    height: 102px !important;
+    min-height: 102px !important;
+    max-height: 102px !important;
     width: 100% !important;
     padding: 5px !important;
     margin: 0 !important;
     overflow: hidden !important;
   }
 
-  /* Two rows, eight columns */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > :nth-child(2) > .grid {
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > .te-well > .grid {
     display: grid !important;
     grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
     grid-template-rows: repeat(2, 48px) !important;
@@ -375,7 +421,7 @@ html, body, #root {
     min-height: 100px !important;
   }
 
-  /* Square pads */
+  /* Keep the 16 step pads unchanged */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 .te-pad {
     width: 48px !important;
     height: 48px !important;
