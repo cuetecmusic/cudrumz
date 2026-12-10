@@ -9,7 +9,7 @@
   html,
   body {
     font-family: var(--font-sans);
-    background-color: #0e1013;
+    background-color: #070b12;
     color: #f4f4f5;
     overflow-x: hidden;
     overscroll-behavior: none;
@@ -40,53 +40,85 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Teenage Engineering OP-XY / Field Machined Anodized Chassis */
+/* Flagship Anodized Metallic Blue Groovebox Chassis */
 .te-chassis {
-  background: linear-gradient(180deg, #1f2228 0%, #17191e 100%);
+  background-color: #192d49;
+  background-image:
+    radial-gradient(120% 70% at 50% 0%, rgba(147, 197, 253, 0.14) 0%, transparent 55%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      rgba(0, 0, 0, 0.022) 1px,
+      rgba(0, 0, 0, 0.022) 3px
+    ),
+    linear-gradient(
+      180deg,
+      #2a4a75 0%,
+      #203a5e 36%,
+      #172b48 76%,
+      #112036 100%
+    );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
-    0 24px 60px -12px rgba(0, 0, 0, 0.85),
-    0 0 0 1px rgba(255, 255, 255, 0.08);
+    inset 0 1px 0 rgba(219, 234, 254, 0.32),
+    inset 0 -1.5px 0 rgba(5, 10, 18, 0.9),
+    0 28px 70px -12px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(147, 197, 253, 0.2);
 }
 
-/* Precision CNC Recessed Well */
+/* Precision Machined Dark Hardware Pocket */
 .te-well {
-  background: #121418;
+  background: linear-gradient(180deg, #0b121e 0%, #070c15 100%);
   box-shadow:
-    inset 0 1px 4px rgba(0, 0, 0, 0.75),
-    0 1px 0 rgba(255, 255, 255, 0.05);
+    inset 0 2px 6px rgba(0, 0, 0, 0.88),
+    inset 0 0 0 1px rgba(147, 197, 253, 0.11),
+    0 1px 0 rgba(219, 234, 254, 0.12);
 }
 
-/* High-contrast Vector OLED Display */
+/* High-Contrast Smoked-Glass OLED Display */
 .te-oled {
-  background: #07080a;
+  background: linear-gradient(180deg, #070b12 0%, #04070c 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 1px 0 rgba(255, 255, 255, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px rgba(147, 197, 253, 0.16),
+    inset 0 3px 8px rgba(0, 0, 0, 0.92),
+    0 1px 0 rgba(219, 234, 254, 0.1);
 }
 
-/* Machined Flat Keycap Button */
+/* Machined Matte Keycap Button */
 .te-key {
-  background: #262931;
+  background: linear-gradient(180deg, #222d3d 0%, #161e2a 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 1px 2px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(0, 0, 0, 0.75);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 1.5px 2.5px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(4, 8, 15, 0.9);
 }
 
 .te-key:active {
-  background: #1e2128;
+  background: linear-gradient(180deg, #151c27 0%, #192230 100%);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(4, 8, 15, 0.92);
   transform: translateY(0.5px);
 }
 
-/* Machined Sequencer Step Key */
+/* Machined Sequencer Step Pad */
 .te-pad {
-  background: linear-gradient(180deg, #272a33 0%, #20232b 100%);
+  background: linear-gradient(180deg, #212b3a 0%, #151c27 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    0 2px 3px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 2px 4px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(4, 8, 15, 0.92);
+}
+
+/* Recessed Corner Chassis Screw */
+.te-screw {
+  background: radial-gradient(circle at 35% 35%, #37557e 0%, #122136 72%, #070d17 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(219, 234, 254, 0.25),
+    0 1px 1px rgba(255, 255, 255, 0.1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -96,197 +128,29 @@
   }
 }
 
-/* Electribe-inspired, single-screen landscape hardware layout */
-.te-chassis {
-  background: linear-gradient(180deg, #718fc9 0%, #5878b7 48%, #4969a7 100%);
-  border: 1px solid rgba(220, 235, 255, .42);
-  box-shadow: inset 0 2px 0 rgba(255,255,255,.28), inset 0 -3px 0 rgba(18,39,83,.38), 0 18px 48px rgba(0,0,0,.48);
+/* Force Widescreen hardware view regardless of how the phone is held */
+.cudrumz-stage {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.te-well { background: #182238; }
-.te-oled { background: #090d18; }
-.te-key { background: linear-gradient(180deg,#26334d,#18243a); }
-.te-pad { background: linear-gradient(180deg,#26334d,#18243a); }
 
-@media (orientation: landscape) and (max-height: 700px) {
-  html, body, #root { width: 100%; height: 100%; overflow: hidden; }
-  .landscape-root {
-    height: 100dvh !important; min-height: 0 !important; width: 100vw;
-    padding: 5px !important; justify-content: center !important;
+@media (min-width: 1024px) {
+  .cudrumz-stage {
+    padding: 12px;
   }
-  .landscape-main {
-    width: 100% !important; max-width: none !important; height: 100% !important;
-    min-height: 0 !important; padding: 8px 10px !important; border-radius: 15px !important;
-    gap: 7px !important; justify-content: flex-start !important;
+}
+
+@media (orientation: portrait) and (max-width: 1023px) {
+  .cudrumz-stage {
+    width: 100dvh;
+    height: 100dvw;
+    transform: rotate(90deg);
+    transform-origin: center center;
+    flex-shrink: 0;
+    padding: 2px;
   }
-  .landscape-desktop { display: flex !important; flex: 1 1 auto; min-height: 0; gap: 7px !important; }
-  .landscape-desktop > :first-child { flex: 0 0 auto; padding-bottom: 5px !important; }
-  .landscape-desktop h1 { font-size: 15px !important; }
-  .landscape-desktop .grid.grid-cols-12 { flex: 1 1 auto; min-height: 0; gap: 8px !important; }
-  .landscape-desktop .col-span-3 { min-height: 0; gap: 6px !important; }
-  .landscape-desktop .col-span-9 { min-height: 0; gap: 6px !important; }
-  .landscape-desktop .te-well { min-height: 0; }
-  .landscape-desktop button { touch-action: manipulation; }
-  .landscape-desktop .te-pad { min-height: 0; }
-  .landscape-desktop .font-mono-tech { font-size: 9px; }
-}
-
-
-/* Cudrumz 2.0 — polished Electribe-inspired hardware finish */
-:root {
-  --cudrumz-blue-hi: #91a9d8;
-  --cudrumz-blue: #6484bf;
-  --cudrumz-blue-deep: #3d5d98;
-  --cudrumz-metal: #b7c2d0;
-  --cudrumz-ink: #111a2b;
-  --cudrumz-orange: #ff6a1a;
-}
-
-html, body, #root {
-  min-height: 100%;
-  background:
-    radial-gradient(ellipse at 50% 0%, #243657 0%, #111722 58%, #080c13 100%);
-}
-
-.te-chassis {
-  position: relative;
-  isolation: isolate;
-  background:
-    repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0px, rgba(255,255,255,.018) 1px, transparent 1px, transparent 3px),
-    linear-gradient(145deg, #91a9d5 0%, #6f8fc9 20%, #5274b4 53%, #3f609f 100%);
-  border: 1px solid rgba(226,238,255,.78);
-  box-shadow:
-    inset 0 2px 0 rgba(255,255,255,.62),
-    inset 0 -3px 0 rgba(20,42,82,.48),
-    inset 0 0 0 3px rgba(34,58,101,.26),
-    0 20px 55px rgba(0,0,0,.58),
-    0 0 0 1px rgba(8,18,37,.9);
-}
-
-.te-chassis::before {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid rgba(237,245,255,.25);
-  border-radius: 12px;
-  pointer-events: none;
-  z-index: -1;
-}
-
-.te-well {
-  background: linear-gradient(180deg, #111b2d, #1a2942 52%, #111b2d);
-  border: 1px solid rgba(8,18,34,.9);
-  box-shadow:
-    inset 0 3px 8px rgba(0,0,0,.7),
-    inset 0 1px 0 rgba(255,255,255,.12),
-    0 1px 0 rgba(255,255,255,.22);
-}
-
-.te-oled {
-  background: linear-gradient(180deg, #080d17, #101a2b);
-  border: 1px solid rgba(210,228,255,.23);
-  box-shadow: inset 0 2px 8px rgba(0,0,0,.8), 0 1px 0 rgba(255,255,255,.22);
-}
-
-.te-key {
-  color: #e8effb;
-  border: 1px solid rgba(11,25,48,.95);
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.22), transparent 35%),
-    linear-gradient(180deg, #536987 0%, #344965 48%, #253750 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.42),
-    inset 0 -2px 0 rgba(4,13,28,.55),
-    0 2px 3px rgba(0,0,0,.42),
-    0 0 0 1px rgba(220,235,255,.12);
-  transition: filter .12s ease, transform .12s ease, box-shadow .12s ease;
-}
-
-.te-key:active {
-  transform: translateY(1px);
-  filter: brightness(1.18);
-  box-shadow: inset 0 2px 5px rgba(0,0,0,.55);
-}
-
-.te-pad {
-  position: relative;
-  border: 1px solid rgba(7,17,34,.98);
-  background:
-    radial-gradient(circle at 50% 35%, rgba(255,255,255,.12), transparent 48%),
-    linear-gradient(145deg, #435b7d 0%, #2b3e5b 52%, #1b2a42 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.36),
-    inset 0 -3px 0 rgba(0,0,0,.35),
-    0 3px 5px rgba(0,0,0,.46),
-    0 0 0 1px rgba(213,230,255,.12);
-}
-
-.te-pad:active {
-  filter: brightness(1.28);
-  transform: translateY(1px);
-}
-
-.te-chassis button[class*="bg-[#ff5500]"],
-.te-chassis button[class*="bg-[#ff6a1a]"] {
-  box-shadow: 0 0 12px rgba(255,100,24,.35), inset 0 1px 0 rgba(255,255,255,.3);
-}
-
-/* Brushed-metal encoder caps */
-.te-chassis [role="slider"] svg circle:nth-of-type(2) {
-  fill: #aeb9c8 !important;
-  stroke: rgba(255,255,255,.88) !important;
-  stroke-width: 1.5 !important;
-  filter: drop-shadow(0 2px 2px rgba(0,0,0,.58));
-}
-.te-chassis [role="slider"] svg circle:nth-of-type(3) {
-  fill: #53647b !important;
-  stroke: rgba(14,28,49,.8);
-  stroke-width: 1;
-}
-.te-chassis [role="slider"] svg path {
-  filter: drop-shadow(0 0 2px currentColor);
-}
-
-@media (orientation: landscape) {
-  html, body, #root {
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
-  .landscape-root {
-    height: 100dvh !important;
-    min-height: 0 !important;
-    width: 100vw;
-    padding: 5px !important;
-    justify-content: center !important;
-  }
-  .landscape-main {
-    width: 100% !important;
-    max-width: 1440px !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    padding: clamp(7px, 1.1vw, 15px) !important;
-    border-radius: 17px !important;
-    gap: clamp(5px, .7vw, 10px) !important;
-    justify-content: flex-start !important;
-  }
-  .landscape-desktop {
-    display: flex !important;
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: clamp(5px, .7vw, 10px) !important;
-  }
-  .landscape-desktop > :first-child { flex: 0 0 auto; padding-bottom: 4px !important; }
-  .landscape-desktop .grid.grid-cols-12 {
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: clamp(6px, .8vw, 12px) !important;
-  }
-  .landscape-desktop .col-span-3,
-  .landscape-desktop .col-span-9 { min-height: 0; gap: clamp(5px, .7vw, 10px) !important; }
-  .landscape-desktop .te-well { min-height: 0; }
-  .landscape-desktop .te-pad { min-height: 0; }
-}
-
-@media (orientation: portrait) and (max-width: 900px) {
-  .landscape-root { min-height: 100dvh; }
 }

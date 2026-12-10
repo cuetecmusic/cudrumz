@@ -4,6 +4,9 @@ export const BUILTIN_SAMPLES: SampleDef[] = [
   // Kicks
   { id: 'bd-909', name: '909 Club Kick', shortName: '909 BD', category: 'kick', kit: '909 Club' },
   { id: 'bd-808', name: '808 Sub Boom', shortName: '808 BD', category: 'kick', kit: 'Analog' },
+  { id: 'bd-606', name: '606 Punch Kick', shortName: '606 BD', category: 'kick', kit: 'TR-606' },
+  { id: 'bd-707', name: '707 Tight Kick', shortName: '707 BD', category: 'kick', kit: 'TR-707' },
+  { id: 'bd-djembe', name: 'Djembe Bass Doum', shortName: 'DJM BD', category: 'kick', kit: 'Hand Drum' },
   { id: 'bd-electribe', name: 'Punchy Tech Kick', shortName: 'TCH BD', category: 'kick', kit: 'Analog' },
   { id: 'bd-industrial', name: 'Industrial Rumble', shortName: 'IND BD', category: 'kick', kit: 'Lo-Fi' },
   { id: 'bd-chip', name: '8-Bit Game Kick', shortName: '8BT BD', category: 'kick', kit: 'Chiptune' },
@@ -11,12 +14,16 @@ export const BUILTIN_SAMPLES: SampleDef[] = [
   // Snares
   { id: 'sd-909', name: '909 Snappy Snare', shortName: '909 SD', category: 'snare', kit: '909 Club' },
   { id: 'sd-analog', name: 'Analog Warm Snare', shortName: 'ANL SD', category: 'snare', kit: 'Analog' },
+  { id: 'sd-606', name: '606 Crisp Snare', shortName: '606 SD', category: 'snare', kit: 'TR-606' },
+  { id: 'sd-707', name: '707 Gated Snare', shortName: '707 SD', category: 'snare', kit: 'TR-707' },
+  { id: 'sd-cajon', name: 'Cajon Slap Snare', shortName: 'CJN SD', category: 'snare', kit: 'Hand Drum' },
   { id: 'sd-rim', name: 'Tight Rimshot', shortName: 'RIM SD', category: 'snare', kit: '909 Club' },
   { id: 'sd-break', name: 'Crunch Break Snare', shortName: 'BRK SD', category: 'snare', kit: 'Lo-Fi' },
   { id: 'sd-vinyl', name: 'Crisp Vinyl Snare', shortName: 'VNL SD', category: 'snare', kit: 'Lo-Fi' },
 
   // Claps
   { id: 'cp-909', name: '909 Hand Clap', shortName: '909 CP', category: 'clap', kit: '909 Club' },
+  { id: 'cp-707', name: '707 Crisp Clap', shortName: '707 CP', category: 'clap', kit: 'TR-707' },
   { id: 'cp-electro', name: 'Electro Dry Clap', shortName: 'ELC CP', category: 'clap', kit: 'Analog' },
   { id: 'cp-snap', name: 'Crisp Finger Snap', shortName: 'SNP CP', category: 'clap', kit: 'FM/Glitch' },
   { id: 'cp-noise', name: 'Industrial Clap', shortName: 'IND CP', category: 'clap', kit: 'Lo-Fi' },
@@ -25,6 +32,7 @@ export const BUILTIN_SAMPLES: SampleDef[] = [
   // Closed Hats
   { id: 'ch-909', name: '909 Metallic Hat', shortName: '909 CH', category: 'closedHat', kit: '909 Club' },
   { id: 'ch-808', name: '808 Sizzle Hat', shortName: '808 CH', category: 'closedHat', kit: 'Analog' },
+  { id: 'ch-606', name: '606 Brushed Hat', shortName: '606 CH', category: 'closedHat', kit: 'TR-606' },
   { id: 'ch-shaker', name: 'Analog Shaker', shortName: 'SHK CH', category: 'closedHat', kit: 'Analog' },
   { id: 'ch-glitch', name: 'FM Tick Hat', shortName: 'FM  CH', category: 'closedHat', kit: 'FM/Glitch' },
   { id: 'ch-tamb', name: 'Bright Tambourine', shortName: 'TMB CH', category: 'closedHat', kit: '909 Club' },
@@ -32,18 +40,23 @@ export const BUILTIN_SAMPLES: SampleDef[] = [
   // Open Hats
   { id: 'oh-909', name: '909 Open Hat', shortName: '909 OH', category: 'openHat', kit: '909 Club' },
   { id: 'oh-808', name: '808 Airy Hat', shortName: '808 OH', category: 'openHat', kit: 'Analog' },
+  { id: 'oh-606', name: '606 Sizzle Open', shortName: '606 OH', category: 'openHat', kit: 'TR-606' },
   { id: 'oh-ride', name: 'Ride Bell Ping', shortName: 'RDE OH', category: 'openHat', kit: '909 Club' },
   { id: 'oh-crash', name: 'Electro Crash', shortName: 'CRS OH', category: 'openHat', kit: 'Analog' },
 
   // Toms
   { id: 'tm-low', name: 'Analog Low Tom', shortName: 'LOW TM', category: 'tom', kit: 'Analog' },
   { id: 'tm-mid', name: 'Punchy Mid Tom', shortName: 'MID TM', category: 'tom', kit: '909 Club' },
-  { id: 'tm-conga', name: 'Woody Conga', shortName: 'CNG TM', category: 'tom', kit: 'Analog' },
-  { id: 'tm-bongo', name: 'Tuned Bongo', shortName: 'BNG TM', category: 'tom', kit: 'FM/Glitch' },
+  { id: 'tm-606', name: '606 Analog Tom', shortName: '606 TM', category: 'tom', kit: 'TR-606' },
+  { id: 'tm-conga', name: 'Woody Conga', shortName: 'CNG TM', category: 'tom', kit: 'Hand Drum' },
+  { id: 'tm-bongo', name: 'Tuned Bongo', shortName: 'BNG TM', category: 'tom', kit: 'Hand Drum' },
+  { id: 'tm-darbuka', name: 'Darbuka Tek Slap', shortName: 'DRB TM', category: 'tom', kit: 'Hand Drum' },
   { id: 'tm-chip', name: 'Arcade Tom Drop', shortName: 'ARC TM', category: 'tom', kit: 'Chiptune' },
 
   // Perc
   { id: 'pc-cowbell', name: '808 Cowbell', shortName: 'COW PC', category: 'perc', kit: 'Analog' },
+  { id: 'pc-agogo', name: '727 Latin Agogo', shortName: 'AGG PC', category: 'perc', kit: 'TR-707' },
+  { id: 'pc-kalimba', name: 'Hand Kalimba Pluck', shortName: 'KLM PC', category: 'perc', kit: 'Hand Drum' },
   { id: 'pc-zap', name: 'Electro Laser Zap', shortName: 'ZAP PC', category: 'perc', kit: 'FM/Glitch' },
   { id: 'pc-fm', name: 'Metallic FM Bell', shortName: 'FMB PC', category: 'perc', kit: 'FM/Glitch' },
   { id: 'pc-clave', name: 'Resonant Clave', shortName: 'CLV PC', category: 'perc', kit: '909 Club' },
@@ -74,6 +87,29 @@ function makeBuffer(ctx: BaseAudioContext, durationSec: number, render: (data: F
   const buf = ctx.createBuffer(1, length, sr);
   const data = buf.getChannelData(0);
   render(data, sr);
+
+  // Remove subtle DC offset from asymmetric waveforms
+  let sum = 0;
+  for (let i = 0; i < length; i++) sum += data[i];
+  const dc = sum / length;
+  if (Math.abs(dc) > 0.002) {
+    for (let i = 0; i < length; i++) data[i] -= dc;
+  }
+
+  // Micro fade-in only if initial sample is non-zero (prevents square/noise attack click without dulling kicks)
+  if (length > 16 && Math.abs(data[0]) > 0.025) {
+    const fadeIn = Math.min(length, Math.floor(sr * 0.001));
+    for (let i = 0; i < fadeIn; i++) {
+      data[i] *= i / fadeIn;
+    }
+  }
+
+  // Guaranteed tail fade-out so buffer truncation never produces a pop
+  const fadeOut = Math.min(length, Math.floor(sr * 0.006));
+  for (let i = 0; i < fadeOut; i++) {
+    const idx = length - 1 - i;
+    data[idx] *= i / fadeOut;
+  }
 
   // Normalize gently so peak stays safe around 0.92
   let peak = 0;
@@ -597,6 +633,156 @@ export function buildSampleBank(ctx: BaseAudioContext): Map<string, AudioBuffer>
       data[i] = sq * Math.exp(-t * 6.5);
     }
     applyLowPass(data, sr, 3800);
+  }));
+
+  // --- TR-606 / TR-707 / HAND DRUM ADDITIONS ---
+  bank.set('bd-606', makeBuffer(ctx, 0.32, (data, sr) => {
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const freq = 55 + 135 * Math.exp(-t * 42);
+      phase += (2 * Math.PI * freq) / sr;
+      const body = Math.sin(phase) * Math.exp(-t * 11.5);
+      const click = Math.sin(2 * Math.PI * 1450 * t) * Math.exp(-t * 260) * 0.35;
+      data[i] = Math.tanh((body + click) * 1.25);
+    }
+  }));
+
+  bank.set('bd-707', makeBuffer(ctx, 0.36, (data, sr) => {
+    const rand = createRng(7071);
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const freq = 50 + 185 * Math.exp(-t * 52);
+      phase += (2 * Math.PI * freq) / sr;
+      const body = Math.sin(phase) * Math.exp(-t * 10);
+      const slap = (rand() * 2 - 1) * Math.exp(-t * 210) * 0.42;
+      data[i] = Math.tanh((body * 1.3 + slap) * 1.15);
+    }
+  }));
+
+  bank.set('bd-djembe', makeBuffer(ctx, 0.46, (data, sr) => {
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const freq = 72 + 115 * Math.exp(-t * 24);
+      phase += (2 * Math.PI * freq) / sr;
+      const skin = (Math.sin(phase) * 0.8 + Math.sin(phase * 1.58) * 0.22) * Math.exp(-t * 7.8);
+      const palm = Math.sin(2 * Math.PI * 380 * t) * Math.exp(-t * 95) * 0.25;
+      data[i] = Math.tanh((skin + palm) * 1.15);
+    }
+    applyLowPass(data, sr, 2400);
+  }));
+
+  bank.set('sd-606', makeBuffer(ctx, 0.24, (data, sr) => {
+    const rand = createRng(6062);
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const tone = Math.sin(2 * Math.PI * (215 + 65 * Math.exp(-t * 70)) * t) * Math.exp(-t * 26);
+      const noise = (rand() * 2 - 1) * Math.exp(-t * 18);
+      data[i] = Math.tanh((tone * 0.45 + noise * 0.85) * 1.2);
+    }
+    applyHighPass(data, sr, 260);
+  }));
+
+  bank.set('sd-707', makeBuffer(ctx, 0.29, (data, sr) => {
+    const rand = createRng(7072);
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const body = Math.sin(2 * Math.PI * (195 + 85 * Math.exp(-t * 65)) * t) * Math.exp(-t * 20);
+      const gateNoise = (rand() * 2 - 1) * (t < 0.14 ? Math.exp(-t * 6) : Math.exp(-(t - 0.14) * 45));
+      data[i] = Math.tanh((body * 0.65 + gateNoise * 0.78) * 1.3);
+    }
+    applyHighPass(data, sr, 180);
+    applyLowPass(data, sr, 9200);
+  }));
+
+  bank.set('sd-cajon', makeBuffer(ctx, 0.22, (data, sr) => {
+    const rand = createRng(9093);
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const wood = Math.sin(2 * Math.PI * (145 + 95 * Math.exp(-t * 60)) * t) * Math.exp(-t * 18);
+      const wires = (rand() * 2 - 1) * Math.exp(-t * 24) * 0.7;
+      data[i] = Math.tanh((wood * 0.75 + wires) * 1.25);
+    }
+    applyLowPass(data, sr, 5600);
+  }));
+
+  bank.set('cp-707', makeBuffer(ctx, 0.28, (data, sr) => {
+    const rand = createRng(7073);
+    const bursts = [0, 0.009, 0.019, 0.03];
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      let env = 0;
+      for (const b of bursts) {
+        if (t >= b) env += Math.exp(-(t - b) * 210);
+      }
+      if (t >= 0.03) env += Math.exp(-(t - 0.03) * 17) * 0.75;
+      data[i] = (rand() * 2 - 1) * Math.min(1.3, env);
+    }
+    applyHighPass(data, sr, 780);
+    applyLowPass(data, sr, 5800);
+  }));
+
+  bank.set('ch-606', makeBuffer(ctx, 0.09, (data, sr) => {
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const metal = synthesizeMetallicCluster(t, 495);
+      data[i] = metal * Math.exp(-t * 48);
+    }
+    applyHighPass(data, sr, 5800);
+  }));
+
+  bank.set('oh-606', makeBuffer(ctx, 0.42, (data, sr) => {
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const metal = synthesizeMetallicCluster(t, 490);
+      data[i] = metal * Math.exp(-t * 9.2);
+    }
+    applyHighPass(data, sr, 5200);
+  }));
+
+  bank.set('tm-606', makeBuffer(ctx, 0.26, (data, sr) => {
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const freq = 115 + 145 * Math.exp(-t * 30);
+      phase += (2 * Math.PI * freq) / sr;
+      data[i] = Math.tanh(Math.sin(phase) * Math.exp(-t * 13) * 1.2);
+    }
+  }));
+
+  bank.set('tm-darbuka', makeBuffer(ctx, 0.25, (data, sr) => {
+    const rand = createRng(9191);
+    let phase = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const freq = 420 + 210 * Math.exp(-t * 75);
+      phase += (2 * Math.PI * freq) / sr;
+      const rim = (Math.sin(phase) * 0.7 + Math.sin(phase * 2.13) * 0.35) * Math.exp(-t * 19);
+      const snap = (rand() * 2 - 1) * Math.exp(-t * 110) * 0.35;
+      data[i] = Math.tanh((rim + snap) * 1.2);
+    }
+  }));
+
+  bank.set('pc-agogo', makeBuffer(ctx, 0.26, (data, sr) => {
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const f1 = Math.sin(2 * Math.PI * 1040 * t) * 0.65;
+      const f2 = Math.sin(2 * Math.PI * 1560 * t) * 0.35;
+      data[i] = (f1 + f2) * Math.exp(-t * 14);
+    }
+  }));
+
+  bank.set('pc-kalimba', makeBuffer(ctx, 0.42, (data, sr) => {
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const tone =
+        Math.sin(2 * Math.PI * 523.25 * t) * 0.72 +
+        Math.sin(2 * Math.PI * 1569.75 * t) * 0.22 * Math.exp(-t * 28);
+      const tineClick = Math.sin(2 * Math.PI * 2200 * t) * Math.exp(-t * 180) * 0.22;
+      data[i] = (tone * Math.exp(-t * 7.2) + tineClick) * 0.9;
+    }
   }));
 
   return bank;

@@ -7,16 +7,17 @@ interface RotaryKnobProps {
   max: number;
   defaultValue?: number;
   logarithmic?: boolean;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'mini' | 'xxs' | 'xs' | 'sm' | 'md' | 'lg';
   color?: 'orange' | 'blue' | 'mint' | 'white';
+  inline?: boolean;
   formatValue?: (val: number) => string;
   onChange: (val: number) => void;
 }
 
 const COLOR_HEX: Record<NonNullable<RotaryKnobProps['color']>, string> = {
   orange: '#ff5500',
-  blue: '#3b82f6',
-  mint: '#10b981',
+  blue: '#38bdf8',
+  mint: '#34d399',
   white: '#e4e4e7',
 };
 
@@ -29,10 +30,11 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   logarithmic = false,
   size = 'md',
   color = 'orange',
+  inline = false,
   formatValue,
   onChange,
 }) => {
-  const dragState = useRef<{ startY: number; startNorm: number } | null>(null);
+  const dragState = useRef<{ startX: number; startY: number; startNorm: number } | null>(null);
 
   const toNorm = useCallback(
     (v: number) => {
@@ -62,14 +64,19 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragState.current = { startY: e.clientY, startNorm: norm };
+    dragState.current = { startX: e.clientX, startY: e.clientY, startNorm: norm };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragState.current) return;
-    const deltaY = dragState.current.startY - e.clientY;
+    const isRotated =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(orientation: portrait) and (max-width: 1023px)').matches;
+    const delta = isRotated
+      ? e.clientX - dragState.current.startX
+      : dragState.current.startY - e.clientY;
     const sensitivity = e.shiftKey ? 360 : 140;
-    const nextNorm = Math.max(0, Math.min(1, dragState.current.startNorm + deltaY / sensitivity));
+    const nextNorm = Math.max(0, Math.min(1, dragState.current.startNorm + delta / sensitivity));
     onChange(fromNorm(nextNorm));
   };
 
@@ -102,7 +109,19 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
     }
   };
 
-  const dim = size === 'lg' ? 48 : size === 'md' ? 40 : size === 'sm' ? 34 : 30;
+  const sizeClass = inline
+    ? 'w-6 h-6'
+    : size === 'lg'
+      ? 'w-11 h-11 lg:w-12 lg:h-12'
+      : size === 'md'
+        ? 'w-9 h-9 lg:w-11 lg:h-11'
+        : size === 'sm'
+          ? 'w-8 h-8 lg:w-10 lg:h-10'
+          : size === 'xs'
+            ? 'w-7 h-7 lg:w-9 lg:h-9'
+            : size === 'xxs'
+              ? 'w-6 h-6 lg:w-8 lg:h-8'
+              : 'w-5 h-5 lg:w-7 lg:h-7';
   const displayStr = formatValue ? formatValue(value) : `${Math.round(norm * 100)}`;
   const accent = COLOR_HEX[color];
 
@@ -128,7 +147,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
   return (
     <div
-      className="flex flex-col items-center select-none"
+      className={`flex select-none ${
+        inline ? 'flex-row items-center gap-1.5' : 'flex-col items-center'
+      }`}
       onContextMenu={(e) => e.preventDefault()}
     >
       <div
@@ -146,16 +167,15 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
         onKeyDown={handleKeyDown}
         onContextMenu={(e) => e.preventDefault()}
         title={`${label}: ${displayStr}`}
-        className="relative cursor-ns-resize rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-        style={{ width: dim, height: dim, touchAction: 'none' }}
+        className={`relative cursor-ns-resize rounded-full shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${sizeClass}`}
+        style={{ touchAction: 'none' }}
       >
         <svg viewBox="0 0 64 64" className="w-full h-full overflow-visible">
-          {/* Thin precision arc track */}
           <path
             d={trackArc}
             fill="none"
-            stroke="rgba(255,255,255,0.1)"
-            strokeWidth="2.5"
+            stroke="rgba(186,218,255,0.16)"
+            strokeWidth="2.8"
             strokeLinecap="round"
           />
           {activeArc && (
@@ -163,21 +183,19 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
               d={activeArc}
               fill="none"
               stroke={accent}
-              strokeWidth="2.5"
+              strokeWidth="2.8"
               strokeLinecap="round"
             />
           )}
-          {/* Flat TE anodized encoder body */}
           <circle
             cx="32"
             cy="32"
             r="20.5"
-            fill="#282b33"
-            stroke="rgba(255,255,255,0.12)"
+            fill="#232b38"
+            stroke="rgba(191,219,254,0.22)"
             strokeWidth="1"
           />
-          <circle cx="32" cy="32" r="15.5" fill="#1e2026" />
-          {/* Sharp radial notch */}
+          <circle cx="32" cy="32" r="15.5" fill="#181f2a" />
           <g transform={`rotate(${angle} 32 32)`}>
             <line
               x1="32"
@@ -191,12 +209,18 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
           </g>
         </svg>
       </div>
-      <span className="mt-0.5 text-[9.5px] font-medium lowercase tracking-tight text-zinc-300 whitespace-nowrap leading-tight">
-        {label}
-      </span>
-      <span className="text-[8.5px] font-mono-tech text-zinc-400 leading-none">
-        {displayStr}
-      </span>
+      <div className={`flex flex-col ${inline ? 'items-start leading-tight' : 'items-center leading-none'}`}>
+        <span
+          className={`font-medium lowercase tracking-tight text-zinc-200 whitespace-nowrap leading-none ${
+            inline ? 'text-[9px]' : 'mt-px lg:mt-0.5 text-[8px] lg:text-[9.5px]'
+          }`}
+        >
+          {label}
+        </span>
+        <span className="text-[7.5px] lg:text-[8.5px] font-mono-tech text-sky-200/80 leading-none mt-px lg:mt-0.5">
+          {displayStr}
+        </span>
+      </div>
     </div>
   );
 };

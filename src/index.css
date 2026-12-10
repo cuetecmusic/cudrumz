@@ -1,4 +1,3 @@
-
 @import "tailwindcss";
 
 @layer base {
@@ -7,9 +6,10 @@
     --font-mono: 'IBM Plex Mono', monospace;
   }
 
-  html, body {
+  html,
+  body {
     font-family: var(--font-sans);
-    background-color: #0e1013;
+    background-color: #070b12;
     color: #f4f4f5;
     overflow-x: hidden;
     overscroll-behavior: none;
@@ -20,7 +20,9 @@
     touch-action: manipulation;
   }
 
-  button, [role="slider"], [role="button"] {
+  button,
+  [role="slider"],
+  [role="button"] {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -29,127 +31,94 @@
   }
 }
 
-.font-display { font-family: var(--font-sans); }
+.font-display {
+  font-family: var(--font-sans);
+}
 
 .font-mono-tech {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* Hardware styling */
+/* Flagship Anodized Metallic Blue Groovebox Chassis */
 .te-chassis {
-  position: relative;
-  isolation: isolate;
-  background:
-    repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0px, rgba(255,255,255,.018) 1px, transparent 1px, transparent 3px),
-    linear-gradient(145deg, #91a9d5 0%, #6f8fc9 20%, #5274b4 53%, #3f609f 100%);
-  border: 1px solid rgba(226,238,255,.78);
+  background-color: #192d49;
+  background-image:
+    radial-gradient(120% 70% at 50% 0%, rgba(147, 197, 253, 0.14) 0%, transparent 55%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      rgba(0, 0, 0, 0.022) 1px,
+      rgba(0, 0, 0, 0.022) 3px
+    ),
+    linear-gradient(
+      180deg,
+      #2a4a75 0%,
+      #203a5e 36%,
+      #172b48 76%,
+      #112036 100%
+    );
   box-shadow:
-    inset 0 2px 0 rgba(255,255,255,.62),
-    inset 0 -3px 0 rgba(20,42,82,.48),
-    inset 0 0 0 3px rgba(34,58,101,.26),
-    0 20px 55px rgba(0,0,0,.58),
-    0 0 0 1px rgba(8,18,37,.9);
+    inset 0 1px 0 rgba(219, 234, 254, 0.32),
+    inset 0 -1.5px 0 rgba(5, 10, 18, 0.9),
+    0 28px 70px -12px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(147, 197, 253, 0.2);
 }
 
-.te-chassis::before {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid rgba(237,245,255,.25);
-  border-radius: 12px;
-  pointer-events: none;
-  z-index: -1;
-}
-
+/* Precision Machined Dark Hardware Pocket */
 .te-well {
-  background: linear-gradient(180deg, #111b2d, #1a2942 52%, #111b2d);
-  border: 1px solid rgba(8,18,34,.9);
+  background: linear-gradient(180deg, #0b121e 0%, #070c15 100%);
   box-shadow:
-    inset 0 3px 8px rgba(0,0,0,.7),
-    inset 0 1px 0 rgba(255,255,255,.12),
-    0 1px 0 rgba(255,255,255,.22);
+    inset 0 2px 6px rgba(0, 0, 0, 0.88),
+    inset 0 0 0 1px rgba(147, 197, 253, 0.11),
+    0 1px 0 rgba(219, 234, 254, 0.12);
 }
 
+/* High-Contrast Smoked-Glass OLED Display */
 .te-oled {
-  background: linear-gradient(180deg, #080d17, #101a2b);
-  border: 1px solid rgba(210,228,255,.23);
-  box-shadow: inset 0 2px 8px rgba(0,0,0,.8), 0 1px 0 rgba(255,255,255,.22);
+  background: linear-gradient(180deg, #070b12 0%, #04070c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px rgba(147, 197, 253, 0.16),
+    inset 0 3px 8px rgba(0, 0, 0, 0.92),
+    0 1px 0 rgba(219, 234, 254, 0.1);
 }
 
+/* Machined Matte Keycap Button */
 .te-key {
-  color: #e8effb;
-  border: 1px solid rgba(11,25,48,.95);
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.22), transparent 35%),
-    linear-gradient(180deg, #536987 0%, #344965 48%, #253750 100%);
+  background: linear-gradient(180deg, #222d3d 0%, #161e2a 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.42),
-    inset 0 -2px 0 rgba(4,13,28,.55),
-    0 2px 3px rgba(0,0,0,.42),
-    0 0 0 1px rgba(220,235,255,.12);
-  transition: filter .12s ease, transform .12s ease, box-shadow .12s ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 1.5px 2.5px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(4, 8, 15, 0.9);
 }
 
 .te-key:active {
-  transform: translateY(1px);
-  filter: brightness(1.18);
-  box-shadow: inset 0 2px 5px rgba(0,0,0,.55);
-}
-
-.te-pad {
-  position: relative;
-  border: 1px solid rgba(7,17,34,.98);
-  background:
-    radial-gradient(circle at 50% 35%, rgba(255,255,255,.12), transparent 48%),
-    linear-gradient(145deg, #435b7d 0%, #2b3e5b 52%, #1b2a42 100%);
+  background: linear-gradient(180deg, #151c27 0%, #192230 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.36),
-    inset 0 -3px 0 rgba(0,0,0,.35),
-    0 3px 5px rgba(0,0,0,.46),
-    0 0 0 1px rgba(213,230,255,.12);
+    inset 0 1px 3px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(4, 8, 15, 0.92);
+  transform: translateY(0.5px);
 }
 
-.te-pad:active {
-  filter: brightness(1.28);
-  transform: translateY(1px);
+/* Machined Sequencer Step Pad */
+.te-pad {
+  background: linear-gradient(180deg, #212b3a 0%, #151c27 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 2px 4px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(4, 8, 15, 0.92);
 }
 
-:root {
-  --cudrumz-blue-hi: #91a9d8;
-  --cudrumz-blue: #6484bf;
-  --cudrumz-blue-deep: #3d5d98;
-  --cudrumz-metal: #b7c2d0;
-  --cudrumz-ink: #111a2b;
-  --cudrumz-orange: #ff6a1a;
-}
-
-html, body, #root {
-  min-height: 100%;
-  background: radial-gradient(ellipse at 50% 0%, #243657 0%, #111722 58%, #080c13 100%);
-}
-
-.te-chassis button[class*="bg-[#ff5500]"],
-.te-chassis button[class*="bg-[#ff6a1a]"] {
-  box-shadow: 0 0 12px rgba(255,100,24,.35), inset 0 1px 0 rgba(255,255,255,.3);
-}
-
-/* Brushed-metal encoder caps */
-.te-chassis [role="slider"] svg circle:nth-of-type(2) {
-  fill: #aeb9c8 !important;
-  stroke: rgba(255,255,255,.88) !important;
-  stroke-width: 1.5 !important;
-  filter: drop-shadow(0 2px 2px rgba(0,0,0,.58));
-}
-
-.te-chassis [role="slider"] svg circle:nth-of-type(3) {
-  fill: #53647b !important;
-  stroke: rgba(14,28,49,.8);
-  stroke-width: 1;
-}
-
-.te-chassis [role="slider"] svg path {
-  filter: drop-shadow(0 0 2px currentColor);
+/* Recessed Corner Chassis Screw */
+.te-screw {
+  background: radial-gradient(circle at 35% 35%, #37557e 0%, #122136 72%, #070d17 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(219, 234, 254, 0.25),
+    0 1px 1px rgba(255, 255, 255, 0.1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -159,341 +128,29 @@ html, body, #root {
   }
 }
 
-/* Landscape base */
-@media (orientation: landscape) {
-  html, body, #root {
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
+/* Force Widescreen hardware view regardless of how the phone is held */
+.cudrumz-stage {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 
-  .landscape-root {
-    display: flex !important;
-    height: 100dvh !important;
-    min-height: 0 !important;
-    width: 100vw;
-    padding: 5px !important;
-    justify-content: center !important;
-  }
-
-  .landscape-main {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    max-width: 1440px !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    padding: clamp(7px, 1.1vw, 15px) !important;
-    border-radius: 17px !important;
-    gap: clamp(5px, .7vw, 10px) !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop {
-    display: flex !important;
-    flex: 1 1 0 !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    flex-direction: column !important;
-    gap: 5px !important;
-    overflow: hidden !important;
-  }
-
-  /* Compact top header: save vertical room */
-  .landscape-desktop > :first-child {
-    flex: 0 0 auto !important;
-    min-height: 0 !important;
-    padding-bottom: 2px !important;
-    gap: 8px !important;
-  }
-
-  .landscape-desktop > :first-child > div:first-child {
-    gap: 8px !important;
-  }
-
-  .landscape-desktop > :first-child h1 {
-    font-size: 16px !important;
-  }
-
-  .landscape-desktop > :first-child > div:first-child > div:nth-child(2) {
-    gap: 7px !important;
-    padding-left: 7px !important;
-  }
-
-  .landscape-desktop > :first-child > div:first-child > div:nth-child(2) > div {
-    transform: scale(.88);
-    transform-origin: center left;
-  }
-
-  /* Random pattern strip */
-  .landscape-desktop > :first-child > div:last-child {
-    gap: 5px !important;
-    padding: 4px 6px !important;
-    border-radius: 7px !important;
-  }
-
-  .landscape-desktop > :first-child > div:last-child button {
-    min-height: 25px !important;
-    height: 25px !important;
-    padding: 3px 7px !important;
-    font-size: 9px !important;
-    gap: 4px !important;
-  }
-
-  .landscape-desktop > :first-child > div:last-child button svg {
-    width: 11px !important;
-    height: 11px !important;
-  }
-
-  .landscape-desktop > :first-child > div:last-child > div {
-    gap: 4px !important;
-    padding: 3px 5px !important;
-  }
-
-  .landscape-desktop > :first-child > div:last-child input {
-    width: 48px !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 {
-    display: grid !important;
-    flex: 1 1 0 !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    width: 100% !important;
-    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
-    align-items: stretch !important;
-    gap: clamp(6px, .8vw, 12px) !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop .col-span-3,
-  .landscape-desktop .col-span-9 {
-    min-height: 0 !important;
-    height: 100% !important;
-    gap: 5px !important;
-  }
-
-  .landscape-desktop .te-well {
-    min-height: 0;
+@media (min-width: 1024px) {
+  .cudrumz-stage {
+    padding: 12px;
   }
 }
 
-/* CUDRUMZ – CLEAN LANDSCAPE LAYOUT */
-@media (orientation: landscape) {
-  html, body, #root {
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
-
-  .landscape-root {
-    display: flex !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    min-height: 0 !important;
-    padding: 5px !important;
-    justify-content: center !important;
-  }
-
-  .landscape-main {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    max-width: 1440px !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    padding: 10px !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop {
-    display: flex !important;
-    flex: 1 1 0 !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    flex-direction: column !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  /* Header und Pattern-Leiste */
-  .landscape-desktop > :first-child {
-    flex: 0 0 auto !important;
-    min-height: 0 !important;
-    padding-bottom: 3px !important;
-    gap: 8px !important;
-  }
-
-  .landscape-desktop > :first-child > div:last-child {
-    gap: 5px !important;
-    padding: 4px 6px !important;
-  }
-
-  .landscape-desktop > :first-child > div:last-child button {
-    min-height: 26px !important;
-    height: 26px !important;
-    padding: 3px 7px !important;
-    font-size: 9px !important;
-  }
-
-  /* Hauptaufteilung: Rack links 9/12, OLED rechts 3/12 */
-  .landscape-desktop > .grid.grid-cols-12 {
-    display: grid !important;
-    flex: 1 1 0 !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    width: 100% !important;
-    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
-    gap: 7px !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-3 {
-    grid-column: 10 / span 3 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: flex-start !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
-    grid-column: 1 / span 9 !important;
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: minmax(0, 1fr) 108px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  /* Sechs Encoder- und Effektbereiche */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :first-child {
-    grid-row: 1 !important;
-    display: grid !important;
-    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    max-height: none !important;
-    padding: 6px !important;
-    gap: 5px !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :first-child > div {
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    padding-left: 4px !important;
-    padding-right: 4px !important;
-    gap: 4px !important;
-  }
-
-  /* Untere Bedienleiste */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > .cudrumz-bottom-layout {
-    grid-row: 2 !important;
-    display: grid !important;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) !important;
-    width: 100% !important;
-    height: 108px !important;
-    min-height: 108px !important;
-    max-height: 108px !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  .cudrumz-function-pad-grid {
-    display: grid !important;
-    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-    grid-template-rows: repeat(2, minmax(0, 1fr)) !important;
-    gap: 4px !important;
-    width: 100% !important;
-    height: 100% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-  }
-
-  .cudrumz-function-pad-grid > * {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    width: 100% !important;
-    height: 100% !important;
-    padding: 2px !important;
-    font-size: 9px !important;
-    line-height: 1.1 !important;
-    text-align: center !important;
-    white-space: normal !important;
-    overflow: hidden !important;
-  }
-
-  /* Drum-Pads und Step-Sequencer */
-  .cudrumz-bottom-layout > .cudrumz-compact-sequencer {
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: center !important;
-    align-items: stretch !important;
-    gap: 5px !important;
-    width: 100% !important;
-    height: 108px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    padding: 2px !important;
-    overflow: hidden !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-compact-tracks {
-    display: grid !important;
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
-    gap: 4px !important;
-    width: 100% !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-compact-tracks button {
-    min-width: 0 !important;
-    width: 100% !important;
-    height: 43px !important;
-    min-height: 43px !important;
-    padding: 2px !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-strip {
-    width: 100% !important;
-    min-width: 0 !important;
-    padding: 4px !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-strip > .grid {
-    display: grid !important;
-    grid-template-columns: repeat(16, minmax(0, 1fr)) !important;
-    gap: 3px !important;
-    width: 100% !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-step {
-    min-width: 0 !important;
-    height: 48px !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-dot {
-    width: 10px !important;
-    height: 10px !important;
-    border-radius: 50% !important;
-  }
-}
-
-/* Portrait fallback */
-@media (orientation: portrait) and (max-width: 900px) {
-  .landscape-root {
-    min-height: 100dvh;
+@media (orientation: portrait) and (max-width: 1023px) {
+  .cudrumz-stage {
+    width: 100dvh;
+    height: 100dvw;
+    transform: rotate(90deg);
+    transform-origin: center center;
+    flex-shrink: 0;
+    padding: 2px;
   }
 }

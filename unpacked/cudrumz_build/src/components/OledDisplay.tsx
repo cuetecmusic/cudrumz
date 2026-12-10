@@ -10,6 +10,7 @@ interface OledDisplayProps {
   isPlaying: boolean;
   customSamples: SampleDef[];
   compact?: boolean;
+  onOpenPresets?: () => void;
 }
 
 export const OledDisplay: React.FC<OledDisplayProps> = ({
@@ -19,11 +20,11 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
   isPlaying,
   customSamples,
   compact = false,
+  onOpenPresets,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    let rafId = 0;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -31,13 +32,13 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
 
     const dataArray = new Uint8Array(128);
 
-    const draw = () => {
+    const drawFrame = () => {
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
       const analyser = audioEngine.analyser;
-      if (analyser) {
+      if (analyser && isPlaying) {
         analyser.getByteTimeDomainData(dataArray);
         ctx.strokeStyle = '#ff5500';
         ctx.lineWidth = 1.5;
@@ -53,19 +54,31 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
         }
         ctx.stroke();
       } else {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.strokeStyle = 'rgba(147, 197, 253, 0.22)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(0, h / 2);
         ctx.lineTo(w, h / 2);
         ctx.stroke();
       }
-      rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
+    drawFrame();
+    if (!isPlaying) return;
+
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      if (now - last >= 32) {
+        last = now;
+        drawFrame();
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [isPlaying]);
 
   const allSamples = [...BUILTIN_SAMPLES, ...customSamples];
   const sampleInfo = allSamples.find((s) => s.id === selectedPart.sampleId);
@@ -78,14 +91,16 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
 
   return (
     <div
+      onClick={onOpenPresets}
       onContextMenu={(e) => e.preventDefault()}
-      className={`te-oled rounded-lg flex flex-col justify-between select-none ${
-        compact ? 'px-2.5 py-2 gap-1' : 'px-3 py-2.5 gap-1.5'
-      }`}
+      title={onOpenPresets ? 'Tap to browse all presets' : undefined}
+      className={`te-oled rounded-lg flex flex-col justify-between select-none shrink-0 ${
+        onOpenPresets ? 'cursor-pointer hover:brightness-110 transition-[filter]' : ''
+      } ${compact ? 'px-2 py-1 gap-0.5' : 'px-3 py-2 gap-1'}`}
     >
       {/* Top Vector Telemetry Row */}
-      <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tech text-zinc-400">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-1.5 text-[9px] lg:text-[9.5px] font-mono-tech text-zinc-400 leading-none">
+        <div className="flex items-center gap-1.5">
           <span className="font-semibold text-white">{pattern.bpm.toFixed(0)} BPM</span>
           <span className="text-[#ff5500] font-semibold">
             {isPlaying && currentStep >= 0 ? String(currentStep + 1).padStart(2, '0') : '--'}/
@@ -96,21 +111,25 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
           ref={canvasRef}
           width={68}
           height={16}
-          className="w-[58px] sm:w-[74px] h-[14px] sm:h-[16px]"
+          className="w-[48px] sm:w-[68px] h-[12px] sm:h-[14px]"
         />
       </div>
 
       {/* Main High-Contrast Pattern Title */}
-      <div className="flex items-baseline justify-between gap-2 border-y border-white/10 py-1">
-        <div className="flex items-baseline gap-1.5 min-w-0">
-          <span className="text-[10px] font-mono-tech text-[#ff5500] font-semibold">
+      <div
+        className={`flex items-baseline justify-between gap-1.5 border-y border-white/10 ${
+          compact ? 'py-0.5' : 'py-1'
+        }`}
+      >
+        <div className="flex items-baseline gap-1 min-w-0">
+          <span className="text-[9.5px] font-mono-tech text-[#ff5500] font-semibold">
             #{patNum}
           </span>
-          <span className="text-xs sm:text-sm font-medium text-white truncate tracking-tight">
+          <span className="text-[11px] lg:text-sm font-medium text-white truncate tracking-tight leading-tight">
             {pattern.name}
           </span>
         </div>
-        <span className="text-[9px] font-mono-tech text-zinc-400 shrink-0">
+        <span className="text-[8.5px] font-mono-tech text-zinc-400 shrink-0">
           SWG {Math.round(pattern.swing * 100)}%
         </span>
       </div>

@@ -1,6 +1,0 @@
-{
-  "name": "cudrumz — Pocket Drum Machine",
-  "description": "cudrumz is a modern Teenage Engineering inspired 16-step pocket drum machine and groovebox with curated samples, multimode filters, studio effects, XY pad, and random loop generator.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

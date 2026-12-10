@@ -1,9 +1,22 @@
 import { buildSampleBank } from './sampleBank';
-import { DrumPart, EffectsState, PatternState } from './types';
+import { DrumPart, EffectsState, LoopFxState, PatternState } from './types';
+import { encodeStereoPcmWav } from './wavEncode';
+
+const DEFAULT_LOOP_FX: LoopFxState = {
+  reverse: false,
+  stutter: 'none',
+  speed: 'normal',
+  tapeStop: false,
+  flanger: false,
+  reverb: false,
+};
+
+const MAX_ACTIVE_VOICES = 24;
+const MAX_REVERSE_CACHE = 16;
 
 function makeDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
   const k = amount * 65;
-  const nSamples = 2048;
+  const nSamples = 1024;
   const buffer = new ArrayBuffer(nSamples * 4);
   const curve = new Float32Array(buffer);
   const deg = Math.PI / 180;
@@ -19,7 +32,7 @@ function makeDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
 }
 
 function makeBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
-  const nSamples = 2048;
+  const nSamples = 1024;
   const buffer = new ArrayBuffer(nSamples * 4);
   const curve = new Float32Array(buffer);
   const steps = Math.max(4, Math.round(64 * Math.pow(1 - amount, 1.8) + 4));
@@ -35,26 +48,69 @@ function makeBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-function createReverbImpulse(ctx: AudioContext, durationSec: number): AudioBuffer {
+function createReverbImpulse(ctx: BaseAudioContext, durationSec: number): AudioBuffer {
   const sr = ctx.sampleRate;
   const length = Math.max(1, Math.floor(sr * durationSec));
   const impulse = ctx.createBuffer(2, length, sr);
+  const fadeInSamples = Math.min(length, Math.floor(sr * 0.008));
   for (let ch = 0; ch < 2; ch++) {
     const data = impulse.getChannelData(ch);
     for (let i = 0; i < length; i++) {
       const t = i / length;
-      const env = Math.pow(1 - t, 2.4);
-      data[i] = (Math.random() * 2 - 1) * env;
+      const env = Math.pow(1 - t, 2.5);
+      const fadeIn = i < fadeInSamples ? i / fadeInSamples : 1;
+      data[i] = (Math.random() * 2 - 1) * env * fadeIn;
     }
   }
   return impulse;
 }
 
+function createReversedBuffer(ctx: BaseAudioContext, src: AudioBuffer): AudioBuffer {
+  const out = ctx.createBuffer(src.numberOfChannels, src.length, src.sampleRate);
+  const fadeInSamples = Math.min(Math.floor(src.length * 0.15), Math.floor(src.sampleRate * 0.003));
+  const fadeOutSamples = Math.min(Math.floor(src.length * 0.15), Math.floor(src.sampleRate * 0.005));
+
+  for (let ch = 0; ch < src.numberOfChannels; ch++) {
+    const inData = src.getChannelData(ch);
+    const outData = out.getChannelData(ch);
+    const len = inData.length;
+    for (let i = 0; i < len; i++) {
+      outData[i] = inData[len - 1 - i];
+    }
+    for (let i = 0; i < fadeInSamples; i++) {
+      outData[i] *= i / fadeInSamples;
+    }
+    for (let i = 0; i < fadeOutSamples; i++) {
+      const idx = len - 1 - i;
+      outData[idx] *= i / fadeOutSamples;
+    }
+  }
+  return out;
+}
+
+interface ActiveVoice {
+  partId: number;
+  src: AudioBufferSourceNode;
+  envGain: GainNode;
+  lfo: OscillatorNode | null;
+  baseRate: number;
+  cleanup: () => void;
+}
+
 export class ElectribeAudioEngine {
   private ctx: AudioContext | null = null;
   private samples = new Map<string, AudioBuffer>();
+  private reversedSamples = new Map<string, AudioBuffer>();
+
+  // Cached curves & impulses to avoid GC churn and audio clicks
+  private driveCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
+  private crushCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
+  private reverbImpulseCache = new Map<number, AudioBuffer>();
 
   private dryBus!: GainNode;
+  private dryMixGain!: GainNode;
+  private perfReverbSend!: GainNode;
+
   private delayInput!: GainNode;
   private delayNode!: DelayNode;
   private delayFeedback!: GainNode;
@@ -74,24 +130,91 @@ export class ElectribeAudioEngine {
   private bitcrushShaper!: WaveShaperNode;
   private masterDriveShaper!: WaveShaperNode;
   private masterFilter!: BiquadFilterNode;
+
+  // Live Master Flanger (pre-allocated, zero runtime allocation)
+  private flangerInput!: GainNode;
+  private flangerDry!: GainNode;
+  private flangerDelay!: DelayNode;
+  private flangerFeedback!: GainNode;
+  private flangerWet!: GainNode;
+  private flangerLfo!: OscillatorNode;
+  private flangerLfoGain!: GainNode;
+
+  private perfGateGain!: GainNode;
   private masterCompressor!: DynamicsCompressorNode;
   private masterGain!: GainNode;
   public analyser: AnalyserNode | null = null;
 
   private isPlaying = false;
   private timerId: number | null = null;
+  private playSessionId = 0;
+  private pendingStepTimers = new Set<number>();
+
   private currentStep = 0;
+  private barStep = 0;
   private nextStepTime = 0;
   private patternRef: PatternState | null = null;
+  private lastEffectsRef: EffectsState | null = null;
   private onStepChange: ((step: number) => void) | null = null;
-  private lastReverbDecay = -1;
+
+  private lastReverbDecayBucket = -1;
+  private lastCrushBucket = -1;
+  private lastMasterDriveBucket = -1;
+  private reverbSwapTimer: number | null = null;
+
+  private activeVoices = new Set<ActiveVoice>();
+
+  // Live Loop FX state
+  private loopFx: LoopFxState = { ...DEFAULT_LOOP_FX };
+  private loopFxXy = { x: 0.5, y: 0.65 };
+  private stutterAnchorStep = 0;
+  private stutterTick = 0;
+  private tapeStopStartTime: number | null = null;
+  private tapeStoppedSilent = false;
+
+  private getDriveCurve(amount: number): Float32Array<ArrayBuffer> {
+    const bucket = Math.max(0, Math.min(50, Math.round(amount * 50)));
+    let curve = this.driveCurveCache.get(bucket);
+    if (!curve) {
+      curve = makeDistortionCurve(bucket / 50);
+      this.driveCurveCache.set(bucket, curve);
+    }
+    return curve;
+  }
+
+  private getBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
+    const bucket = Math.max(0, Math.min(50, Math.round(amount * 50)));
+    let curve = this.crushCurveCache.get(bucket);
+    if (!curve) {
+      curve = makeBitcrushCurve(bucket / 50);
+      this.crushCurveCache.set(bucket, curve);
+    }
+    return curve;
+  }
+
+  private getReversedBuffer(sampleId: string): AudioBuffer | undefined {
+    const orig = this.samples.get(sampleId);
+    if (!orig || !this.ctx) return orig;
+    let rev = this.reversedSamples.get(sampleId);
+    if (!rev) {
+      if (this.reversedSamples.size >= MAX_REVERSE_CACHE) {
+        const oldestKey = this.reversedSamples.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.reversedSamples.delete(oldestKey);
+        }
+      }
+      rev = createReversedBuffer(this.ctx, orig);
+      this.reversedSamples.set(sampleId, rev);
+    }
+    return rev;
+  }
 
   public async ensureInitialized(effects: EffectsState): Promise<AudioContext> {
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
       this.samples = buildSampleBank(this.ctx);
       this.buildMasterGraph(effects);
     }
@@ -106,6 +229,10 @@ export class ElectribeAudioEngine {
     const ctx = this.ctx;
 
     this.dryBus = ctx.createGain();
+    this.dryMixGain = ctx.createGain();
+    this.dryMixGain.gain.value = 1;
+    this.perfReverbSend = ctx.createGain();
+    this.perfReverbSend.gain.value = 0;
 
     // Delay
     this.delayInput = ctx.createGain();
@@ -122,11 +249,14 @@ export class ElectribeAudioEngine {
     this.delayFeedback.connect(this.delayNode);
     this.delayDamp.connect(this.delayWet);
 
-    // Reverb
+    // Reverb (quantized impulse cache to avoid buffer-swap clicks & memory churn)
     this.reverbInput = ctx.createGain();
     this.convolver = ctx.createConvolver();
-    this.convolver.buffer = createReverbImpulse(ctx, effects.reverb.decay);
-    this.lastReverbDecay = effects.reverb.decay;
+    const initialBucket = Math.max(1, Math.min(14, Math.round(effects.reverb.decay * 4)));
+    const initBuf = createReverbImpulse(ctx, initialBucket / 4);
+    this.reverbImpulseCache.set(initialBucket, initBuf);
+    this.convolver.buffer = initBuf;
+    this.lastReverbDecayBucket = initialBucket;
     this.reverbWet = ctx.createGain();
 
     this.reverbInput.connect(this.convolver);
@@ -147,13 +277,36 @@ export class ElectribeAudioEngine {
     this.chorusDelay.connect(this.chorusWet);
     this.chorusLfo.start();
 
-    // Master FX & Filter Bus
+    // Master FX, Flanger, Tape Brake & Filter Bus
     this.bitcrushShaper = ctx.createWaveShaper();
     this.bitcrushShaper.oversample = 'none';
     this.masterDriveShaper = ctx.createWaveShaper();
     this.masterDriveShaper.oversample = '2x';
 
     this.masterFilter = ctx.createBiquadFilter();
+
+    // Live Master Flanger
+    this.flangerInput = ctx.createGain();
+    this.flangerDry = ctx.createGain();
+    this.flangerDry.gain.value = 1;
+    this.flangerDelay = ctx.createDelay(0.05);
+    this.flangerDelay.delayTime.value = 0.0045;
+    this.flangerFeedback = ctx.createGain();
+    this.flangerFeedback.gain.value = 0;
+    this.flangerWet = ctx.createGain();
+    this.flangerWet.gain.value = 0;
+    this.flangerLfo = ctx.createOscillator();
+    this.flangerLfo.type = 'sine';
+    this.flangerLfo.frequency.value = 1.1;
+    this.flangerLfoGain = ctx.createGain();
+    this.flangerLfoGain.gain.value = 0;
+    this.flangerLfo.connect(this.flangerLfoGain);
+    this.flangerLfoGain.connect(this.flangerDelay.delayTime);
+    this.flangerLfo.start();
+
+    this.perfGateGain = ctx.createGain();
+    this.perfGateGain.gain.value = 1;
+
     this.masterCompressor = ctx.createDynamicsCompressor();
     this.masterCompressor.threshold.value = -10;
     this.masterCompressor.knee.value = 12;
@@ -166,14 +319,28 @@ export class ElectribeAudioEngine {
     this.analyser.fftSize = 256;
     this.analyser.smoothingTimeConstant = 0.78;
 
-    this.dryBus.connect(this.bitcrushShaper);
+    this.dryBus.connect(this.dryMixGain);
+    this.dryBus.connect(this.perfReverbSend);
+    this.perfReverbSend.connect(this.reverbInput);
+
+    this.dryMixGain.connect(this.bitcrushShaper);
     this.delayWet.connect(this.bitcrushShaper);
     this.reverbWet.connect(this.bitcrushShaper);
     this.chorusWet.connect(this.bitcrushShaper);
 
     this.bitcrushShaper.connect(this.masterDriveShaper);
     this.masterDriveShaper.connect(this.masterFilter);
-    this.masterFilter.connect(this.masterCompressor);
+    this.masterFilter.connect(this.flangerInput);
+
+    this.flangerInput.connect(this.flangerDry);
+    this.flangerInput.connect(this.flangerDelay);
+    this.flangerDelay.connect(this.flangerFeedback);
+    this.flangerFeedback.connect(this.flangerDelay);
+    this.flangerDelay.connect(this.flangerWet);
+
+    this.flangerDry.connect(this.perfGateGain);
+    this.flangerWet.connect(this.perfGateGain);
+    this.perfGateGain.connect(this.masterCompressor);
     this.masterCompressor.connect(this.masterGain);
     this.masterGain.connect(this.analyser);
     this.analyser.connect(ctx.destination);
@@ -183,50 +350,198 @@ export class ElectribeAudioEngine {
 
   public updateEffects(effects: EffectsState) {
     if (!this.ctx) return;
-    const now = this.ctx.currentTime;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
 
-    this.delayNode.delayTime.setTargetAtTime(effects.delay.time, now, 0.02);
-    this.delayFeedback.gain.setTargetAtTime(
-      effects.delay.enabled ? Math.min(0.86, effects.delay.feedback) : 0,
+    const safeTime = Math.max(0.02, Math.min(1.4, Number.isFinite(effects.delay.time) ? effects.delay.time : 0.28));
+    const safeFeedback = Math.max(0, Math.min(0.84, Number.isFinite(effects.delay.feedback) ? effects.delay.feedback : 0.3));
+    const safeDelayMix = Math.max(0, Math.min(1, Number.isFinite(effects.delay.mix) ? effects.delay.mix : 0));
+
+    this.delayNode.delayTime.setTargetAtTime(safeTime, now, 0.025);
+    this.delayFeedback.gain.setTargetAtTime(effects.delay.enabled ? safeFeedback : 0, now, 0.025);
+    this.delayWet.gain.setTargetAtTime(effects.delay.enabled ? safeDelayMix : 0, now, 0.025);
+
+    this.applyReverbParams(effects);
+
+    this.chorusLfo.frequency.setTargetAtTime(
+      Math.max(0.1, Math.min(10, effects.chorus.rate)),
       now,
-      0.02
+      0.025
     );
-    this.delayWet.gain.setTargetAtTime(effects.delay.enabled ? effects.delay.mix : 0, now, 0.02);
-
-    if (Math.abs(effects.reverb.decay - this.lastReverbDecay) > 0.15) {
-      this.convolver.buffer = createReverbImpulse(this.ctx, effects.reverb.decay);
-      this.lastReverbDecay = effects.reverb.decay;
-    }
-    this.reverbWet.gain.setTargetAtTime(effects.reverb.enabled ? effects.reverb.mix : 0, now, 0.02);
-
-    this.chorusLfo.frequency.setTargetAtTime(effects.chorus.rate, now, 0.02);
     this.chorusLfoGain.gain.setTargetAtTime(
-      effects.chorus.enabled ? effects.chorus.depth * 0.008 : 0,
+      effects.chorus.enabled ? Math.max(0, Math.min(1, effects.chorus.depth)) * 0.008 : 0,
       now,
-      0.02
+      0.025
     );
-    this.chorusWet.gain.setTargetAtTime(effects.chorus.enabled ? effects.chorus.mix : 0, now, 0.02);
+    this.chorusWet.gain.setTargetAtTime(
+      effects.chorus.enabled ? Math.max(0, Math.min(1, effects.chorus.mix)) : 0,
+      now,
+      0.025
+    );
 
-    this.bitcrushShaper.curve = makeBitcrushCurve(
-      effects.bitcrush.enabled ? effects.bitcrush.amount : 0
-    );
-    this.masterDriveShaper.curve = makeDistortionCurve(
-      effects.bitcrush.enabled ? effects.bitcrush.drive : 0
-    );
+    const crushAmt = effects.bitcrush.enabled ? effects.bitcrush.amount : 0;
+    const crushBucket = Math.max(0, Math.min(50, Math.round(crushAmt * 50)));
+    if (crushBucket !== this.lastCrushBucket) {
+      this.lastCrushBucket = crushBucket;
+      this.bitcrushShaper.curve = this.getBitcrushCurve(crushBucket / 50);
+    }
+
+    const driveAmt = effects.bitcrush.enabled ? effects.bitcrush.drive : 0;
+    const driveBucket = Math.max(0, Math.min(50, Math.round(driveAmt * 50)));
+    if (driveBucket !== this.lastMasterDriveBucket) {
+      this.lastMasterDriveBucket = driveBucket;
+      this.masterDriveShaper.curve = this.getDriveCurve(driveBucket / 50);
+    }
 
     this.masterFilter.type = effects.masterFilter.type;
     this.masterFilter.frequency.setTargetAtTime(
       Math.max(40, Math.min(18500, effects.masterFilter.cutoff)),
       now,
-      0.015
+      0.018
     );
     this.masterFilter.Q.setTargetAtTime(
-      Math.max(0.5, Math.min(18, effects.masterFilter.resonance)),
+      Math.max(0.5, Math.min(14, effects.masterFilter.resonance)),
       now,
-      0.015
+      0.018
     );
 
-    this.masterGain.gain.setTargetAtTime(effects.masterVolume, now, 0.015);
+    this.masterGain.gain.setTargetAtTime(
+      Math.max(0, Math.min(1.1, effects.masterVolume)),
+      now,
+      0.018
+    );
+  }
+
+  private applyReverbParams(effects: EffectsState) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const x = this.loopFxXy.x;
+    const y = this.loopFxXy.y;
+    const liveRevActive = this.loopFx.reverb;
+
+    const effectiveDecay = liveRevActive ? 0.45 + y * 2.95 : effects.reverb.decay;
+    const decayBucket = Math.max(1, Math.min(14, Math.round(effectiveDecay * 4)));
+
+    const patternMix = effects.reverb.enabled ? Math.max(0, Math.min(1, effects.reverb.mix)) : 0;
+    const targetRevMix = liveRevActive ? Math.max(patternMix, 0.38 + x * 0.58) : patternMix;
+    const targetPerfSend = liveRevActive ? 0.35 + x * 0.72 : 0;
+    const targetDryMix = liveRevActive ? 1 - Math.max(0, x - 0.55) * 0.85 : 1;
+
+    this.perfReverbSend.gain.setTargetAtTime(targetPerfSend, now, 0.02);
+    this.dryMixGain.gain.setTargetAtTime(targetDryMix, now, 0.02);
+
+    if (decayBucket !== this.lastReverbDecayBucket) {
+      this.lastReverbDecayBucket = decayBucket;
+      if (this.reverbSwapTimer !== null) {
+        clearTimeout(this.reverbSwapTimer);
+      }
+      this.reverbWet.gain.setTargetAtTime(0, now, 0.008);
+      this.reverbSwapTimer = window.setTimeout(() => {
+        this.reverbSwapTimer = null;
+        if (!this.ctx) return;
+        let buf = this.reverbImpulseCache.get(decayBucket);
+        if (!buf) {
+          buf = createReverbImpulse(this.ctx, decayBucket / 4);
+          if (this.reverbImpulseCache.size >= 10) {
+            const firstKey = this.reverbImpulseCache.keys().next().value;
+            if (firstKey !== undefined) this.reverbImpulseCache.delete(firstKey);
+          }
+          this.reverbImpulseCache.set(decayBucket, buf);
+        }
+        this.convolver.buffer = buf;
+        const latestFx = this.patternRef?.effects ?? effects;
+        const pMix = latestFx.reverb.enabled ? Math.max(0, Math.min(1, latestFx.reverb.mix)) : 0;
+        const mixOut = this.loopFx.reverb ? Math.max(pMix, 0.38 + this.loopFxXy.x * 0.58) : pMix;
+        this.reverbWet.gain.setTargetAtTime(mixOut, this.ctx.currentTime, 0.02);
+      }, 24);
+    } else if (this.reverbSwapTimer === null) {
+      this.reverbWet.gain.setTargetAtTime(targetRevMix, now, 0.02);
+    }
+  }
+
+  private applyFlangerParams() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const x = this.loopFxXy.x;
+    const y = this.loopFxXy.y;
+
+    if (this.loopFx.flanger) {
+      const rateHz = 0.16 + Math.pow(x, 1.45) * 6.0;
+      const baseDelay = 0.0038 + x * 0.0038;
+      const lfoDepth = 0.0025 + y * 0.0008;
+      const feedback = 0.22 + y * 0.62;
+      const wet = 0.55 + y * 0.28;
+
+      this.flangerLfo.frequency.setTargetAtTime(rateHz, now, 0.02);
+      this.flangerDelay.delayTime.setTargetAtTime(baseDelay, now, 0.02);
+      this.flangerLfoGain.gain.setTargetAtTime(lfoDepth, now, 0.02);
+      this.flangerFeedback.gain.setTargetAtTime(Math.min(0.84, feedback), now, 0.02);
+      this.flangerDry.gain.setTargetAtTime(0.65, now, 0.02);
+      this.flangerWet.gain.setTargetAtTime(wet, now, 0.02);
+    } else {
+      this.flangerLfoGain.gain.setTargetAtTime(0, now, 0.015);
+      this.flangerFeedback.gain.setTargetAtTime(0, now, 0.015);
+      this.flangerWet.gain.setTargetAtTime(0, now, 0.018);
+      this.flangerDry.gain.setTargetAtTime(1, now, 0.018);
+    }
+  }
+
+  public setLoopFxXy(x: number, y: number) {
+    this.loopFxXy = {
+      x: Math.max(0, Math.min(1, x)),
+      y: Math.max(0, Math.min(1, y)),
+    };
+    if (!this.ctx) return;
+    if (this.loopFx.flanger) {
+      this.applyFlangerParams();
+    }
+    if (this.loopFx.reverb && this.patternRef) {
+      this.applyReverbParams(this.patternRef.effects);
+    }
+  }
+
+  public setLoopFx(next: LoopFxState) {
+    const prev = this.loopFx;
+    this.loopFx = { ...next };
+
+    if (prev.stutter === 'none' && next.stutter !== 'none') {
+      const stepCount = Math.max(1, this.patternRef?.stepCount ?? 16);
+      this.stutterAnchorStep = this.currentStep % stepCount;
+      this.stutterTick = 0;
+    } else if (prev.stutter !== 'none' && next.stutter === 'none') {
+      const stepCount = Math.max(1, this.patternRef?.stepCount ?? 16);
+      this.currentStep = this.barStep % stepCount;
+    }
+
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    if (prev.flanger !== next.flanger) {
+      this.applyFlangerParams();
+    }
+    if (prev.reverb !== next.reverb && this.patternRef) {
+      this.applyReverbParams(this.patternRef.effects);
+    }
+
+    // Handle Tape Stop engage / release smoothly
+    if (!prev.tapeStop && next.tapeStop) {
+      this.tapeStopStartTime = now;
+      this.tapeStoppedSilent = false;
+      for (const v of this.activeVoices) {
+        v.src.playbackRate.setTargetAtTime(Math.max(0.12, v.baseRate * 0.25), now, 0.14);
+      }
+    } else if (prev.tapeStop && !next.tapeStop) {
+      this.tapeStopStartTime = null;
+      this.tapeStoppedSilent = false;
+      this.perfGateGain.gain.cancelScheduledValues(now);
+      this.perfGateGain.gain.setTargetAtTime(1.0, now, 0.008);
+      for (const v of this.activeVoices) {
+        v.src.playbackRate.setTargetAtTime(v.baseRate, now, 0.03);
+      }
+      if (this.isPlaying && this.nextStepTime > now + 0.12) {
+        this.nextStepTime = now + 0.015;
+      }
+    }
   }
 
   public async registerCustomSample(id: string, arrayBuffer: ArrayBuffer): Promise<void> {
@@ -235,31 +550,78 @@ export class ElectribeAudioEngine {
     }
     const decoded = await this.ctx.decodeAudioData(arrayBuffer);
     this.samples.set(id, decoded);
+    this.reversedSamples.delete(id);
+  }
+
+  private chokeVoicesForPart(partId: number, when: number) {
+    // Closed Hat (3) chokes ringing Open Hat (4) for clean hardware groove
+    if (partId === 3) {
+      for (const v of this.activeVoices) {
+        if (v.partId === 4) {
+          try {
+            v.envGain.gain.cancelScheduledValues(when);
+            v.envGain.gain.setTargetAtTime(0.0001, when, 0.003);
+            v.src.stop(when + 0.018);
+          } catch {
+            // ignore already-stopped voice
+          }
+        }
+      }
+    }
+
+    // Hard polyphony cap to protect mobile CPU
+    if (this.activeVoices.size >= MAX_ACTIVE_VOICES) {
+      const oldest = this.activeVoices.values().next().value as ActiveVoice | undefined;
+      if (oldest) {
+        try {
+          oldest.envGain.gain.cancelScheduledValues(when);
+          oldest.envGain.gain.setTargetAtTime(0.0001, when, 0.002);
+          oldest.src.stop(when + 0.012);
+        } catch {
+          // ignore
+        }
+        this.activeVoices.delete(oldest);
+      }
+    }
   }
 
   public triggerPart(
     part: DrumPart,
     time?: number,
     accent = false,
-    pitchOffset = 0
+    pitchOffset = 0,
+    velocityScale = 1
   ) {
     if (!this.ctx) return;
-    const buffer = this.samples.get(part.sampleId);
+    const useReverse = this.loopFx.reverse;
+    const buffer = useReverse
+      ? this.getReversedBuffer(part.sampleId)
+      : this.samples.get(part.sampleId);
     if (!buffer) return;
 
     const ctx = this.ctx;
-    const when = time ?? ctx.currentTime;
-    const totalPitch = part.pitch + pitchOffset;
+    const when = Math.max(ctx.currentTime, time ?? ctx.currentTime);
+    const totalPitch = Math.max(-24, Math.min(24, part.pitch + pitchOffset));
     const rate = Math.pow(2, totalPitch / 12);
+
+    this.chokeVoicesForPart(part.id, when);
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    src.playbackRate.setValueAtTime(rate, when);
 
+    let initialRate = rate;
+    if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
+      const elapsed = Math.max(0, when - this.tapeStopStartTime);
+      const progress = Math.min(1, elapsed / 0.48);
+      initialRate = Math.max(0.14, rate * (1 - 0.72 * progress));
+    }
+    src.playbackRate.setValueAtTime(initialRate, when);
+
+    let shaper: WaveShaperNode | null = null;
     let voiceOut: AudioNode = src;
     if (part.drive > 0.02) {
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = makeDistortionCurve(part.drive);
+      shaper = ctx.createWaveShaper();
+      shaper.curve = this.getDriveCurve(part.drive);
       src.connect(shaper);
       voiceOut = shaper;
     }
@@ -271,89 +633,116 @@ export class ElectribeAudioEngine {
     const egInt = part.filter.egInt ?? 0;
 
     if (Math.abs(egInt) > 0.04) {
-      const startFreq = Math.max(
-        60,
-        Math.min(18500, baseCut * Math.pow(2, egInt * 3.2))
-      );
+      const startFreq = Math.max(60, Math.min(18500, baseCut * Math.pow(2, egInt * 3.0)));
       filter.frequency.setValueAtTime(startFreq, when);
       filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + part.decay * 0.25);
     } else {
       filter.frequency.setValueAtTime(baseCut, when);
     }
-    filter.Q.setValueAtTime(Math.max(0.5, Math.min(20, part.filter.resonance)), when);
+    filter.Q.setValueAtTime(Math.max(0.5, Math.min(14, part.filter.resonance)), when);
     voiceOut.connect(filter);
 
-    // Optional LFO Modulation on Cutoff or Pitch
+    // Optional LFO Modulation on Cutoff or Pitch (bounded to prevent negative frequency pops)
     let lfo: OscillatorNode | null = null;
+    let lfoGain: GainNode | null = null;
     if (part.modulation && part.modulation.depth > 0.03) {
       lfo = ctx.createOscillator();
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(part.modulation.speed, when);
-      const lfoGain = ctx.createGain();
+      lfo.frequency.setValueAtTime(Math.max(0.2, Math.min(20, part.modulation.speed)), when);
+      lfoGain = ctx.createGain();
       if (part.modulation.dest === 'pitch') {
-        lfoGain.gain.setValueAtTime(part.modulation.depth * 350, when);
+        lfoGain.gain.setValueAtTime(part.modulation.depth * 320, when);
         lfo.connect(lfoGain);
         lfoGain.connect(src.detune);
       } else {
-        lfoGain.gain.setValueAtTime(part.modulation.depth * baseCut * 0.65, when);
+        lfoGain.gain.setValueAtTime(part.modulation.depth * baseCut * 0.45, when);
         lfo.connect(lfoGain);
         lfoGain.connect(filter.frequency);
       }
       lfo.start(when);
     }
 
-    // Attack + Decay Amp Envelope
+    // Click-free Attack + Decay Amp Envelope
     const envGain = ctx.createGain();
-    const velBoost = accent ? 1.28 : 0.94;
-    const targetGain = Math.max(0.001, part.level * velBoost);
-    const maxDur = buffer.duration / rate;
-    const attackSec = 0.001 + (part.attack ?? 0) * 0.09;
-    const decayTime = Math.max(0.04, maxDur * Math.pow(part.decay, 1.35));
+    const velBoost = (accent ? 1.18 : 0.92) * velocityScale;
+    const targetGain = Math.max(0.001, Math.min(1.3, part.level * velBoost));
+    const maxDur = buffer.duration / Math.max(0.2, initialRate);
+    const attackSec = Math.max(0.0012, (part.attack ?? 0) * 0.09);
+    const decayTime = Math.max(0.045, maxDur * Math.pow(part.decay, 1.35));
+    const stopAt = when + Math.min(maxDur + 0.03, Math.max(attackSec + 0.045, decayTime + 0.06));
+    const fadeOutStart = Math.max(when + attackSec + 0.005, stopAt - 0.004);
 
-    if ((part.attack ?? 0) > 0.02) {
-      envGain.gain.setValueAtTime(0.0005, when);
-      envGain.gain.linearRampToValueAtTime(targetGain, when + attackSec);
-    } else {
-      envGain.gain.setValueAtTime(targetGain, when);
-    }
+    envGain.gain.setValueAtTime(0.0001, when);
+    envGain.gain.linearRampToValueAtTime(targetGain, when + attackSec);
 
     if (part.decay < 0.96) {
-      envGain.gain.exponentialRampToValueAtTime(
-        0.0008,
-        when + Math.max(attackSec + 0.02, decayTime)
-      );
+      const expEnd = Math.max(when + attackSec + 0.015, Math.min(fadeOutStart, when + decayTime));
+      envGain.gain.exponentialRampToValueAtTime(0.001, expEnd);
     }
+    envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.001);
 
     filter.connect(envGain);
 
     const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(part.pan, when);
+    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, part.pan)), when);
     envGain.connect(panner);
-
     panner.connect(this.dryBus);
 
-    // Per-part IFX / MFX sends
+    // Per-part IFX / MFX sends (reuse a single send only when non-zero)
+    const sendNodes: GainNode[] = [];
     const fxScale = part.ifxOn ? 1 : 0.25;
     if (part.delaySend * fxScale > 0.01) {
       const dSend = ctx.createGain();
       dSend.gain.setValueAtTime(part.delaySend * fxScale, when);
       panner.connect(dSend);
       dSend.connect(this.delayInput);
+      sendNodes.push(dSend);
     }
     if (part.reverbSend * fxScale > 0.01) {
       const rSend = ctx.createGain();
       rSend.gain.setValueAtTime(part.reverbSend * fxScale, when);
       panner.connect(rSend);
       rSend.connect(this.reverbInput);
+      sendNodes.push(rSend);
     }
     if (part.chorusSend * fxScale > 0.01) {
       const cSend = ctx.createGain();
       cSend.gain.setValueAtTime(part.chorusSend * fxScale, when);
       panner.connect(cSend);
       cSend.connect(this.chorusInput);
+      sendNodes.push(cSend);
     }
 
-    const stopAt = when + Math.min(maxDur + 0.05, Math.max(attackSec + 0.05, decayTime + 0.08));
+    const cleanup = () => {
+      try {
+        src.disconnect();
+        shaper?.disconnect();
+        filter.disconnect();
+        lfo?.disconnect();
+        lfoGain?.disconnect();
+        envGain.disconnect();
+        panner.disconnect();
+        for (const sn of sendNodes) sn.disconnect();
+      } catch {
+        // ignore cleanup disconnect errors
+      }
+    };
+
+    const voice: ActiveVoice = {
+      partId: part.id,
+      src,
+      envGain,
+      lfo,
+      baseRate: rate,
+      cleanup,
+    };
+    this.activeVoices.add(voice);
+
+    src.onended = () => {
+      this.activeVoices.delete(voice);
+      cleanup();
+    };
+
     src.start(when);
     src.stop(stopAt);
     if (lfo) lfo.stop(stopAt);
@@ -361,51 +750,153 @@ export class ElectribeAudioEngine {
 
   public setPatternRef(pattern: PatternState) {
     this.patternRef = pattern;
-    if (this.ctx) {
+    if (this.ctx && this.lastEffectsRef !== pattern.effects) {
+      this.lastEffectsRef = pattern.effects;
       this.updateEffects(pattern.effects);
     }
   }
 
   public jumpToStep(stepIdx: number) {
     if (!this.patternRef) return;
-    this.currentStep = Math.max(0, stepIdx % Math.max(1, this.patternRef.stepCount));
+    const count = Math.max(1, this.patternRef.stepCount);
+    const next = ((stepIdx % count) + count) % count;
+    this.currentStep = next;
+    this.barStep = next;
   }
 
   public async start(pattern: PatternState, onStep: (step: number) => void) {
     const ctx = await this.ensureInitialized(pattern.effects);
     this.patternRef = pattern;
+    this.lastEffectsRef = pattern.effects;
     this.onStepChange = onStep;
     if (this.isPlaying) return;
 
+    this.playSessionId++;
     this.isPlaying = true;
-    this.currentStep = 0;
+    this.currentStep = this.loopFx.reverse ? Math.max(0, pattern.stepCount - 1) : 0;
+    this.barStep = this.currentStep;
+    this.stutterAnchorStep = this.currentStep;
+    this.stutterTick = 0;
     this.nextStepTime = ctx.currentTime + 0.03;
 
-    this.timerId = window.setInterval(() => this.scheduler(), 25);
+    if (this.loopFx.tapeStop) {
+      this.tapeStopStartTime = ctx.currentTime;
+      this.tapeStoppedSilent = false;
+    } else {
+      this.perfGateGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.008);
+    }
+
+    this.timerId = window.setInterval(() => this.scheduler(), 22);
   }
 
   public stop() {
     this.isPlaying = false;
+    this.playSessionId++;
     if (this.timerId !== null) {
       clearInterval(this.timerId);
       this.timerId = null;
     }
+    for (const tid of this.pendingStepTimers) {
+      clearTimeout(tid);
+    }
+    this.pendingStepTimers.clear();
+
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      this.perfGateGain.gain.cancelScheduledValues(now);
+      this.perfGateGain.gain.setTargetAtTime(1.0, now, 0.01);
+      for (const v of this.activeVoices) {
+        try {
+          v.envGain.gain.cancelScheduledValues(now);
+          v.envGain.gain.setTargetAtTime(0.0001, now, 0.004);
+          v.src.stop(now + 0.02);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
     this.currentStep = 0;
+    this.barStep = 0;
+    this.stutterTick = 0;
+    this.tapeStoppedSilent = false;
     this.onStepChange?.(-1);
   }
 
   private scheduler() {
     if (!this.ctx || !this.patternRef || !this.isPlaying) return;
 
-    const scheduleAheadTime = 0.1;
-    while (this.nextStepTime < this.ctx.currentTime + scheduleAheadTime) {
-      const stepIdx = this.currentStep % Math.max(1, this.patternRef.stepCount);
-      this.scheduleStep(stepIdx, this.nextStepTime);
-      this.advanceStep();
+    // Protect against browser tab backgrounding / JS pause bursts
+    if (this.ctx.currentTime - this.nextStepTime > 0.14) {
+      this.nextStepTime = this.ctx.currentTime + 0.025;
+    }
+
+    const scheduleAheadTime = 0.095;
+    let guard = 0;
+    while (this.nextStepTime < this.ctx.currentTime + scheduleAheadTime && guard < 8) {
+      guard++;
+      const stepCount = Math.max(1, this.patternRef.stepCount);
+      const stepDuration = this.computeStepDuration();
+
+      // If Tape Stop has reached full brake halt, pause triggering until released
+      if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
+        const elapsed = this.nextStepTime - this.tapeStopStartTime;
+        if (elapsed >= 0.46) {
+          if (!this.tapeStoppedSilent) {
+            this.tapeStoppedSilent = true;
+            this.perfGateGain.gain.setTargetAtTime(0.0001, this.nextStepTime, 0.012);
+          }
+          this.nextStepTime += 0.05;
+          continue;
+        }
+      }
+
+      const playStep = this.resolvePlayStep(stepCount);
+      const isSubRollGhost = this.loopFx.stutter === '1/32' && this.stutterTick % 2 === 1;
+
+      this.scheduleStep(playStep, this.nextStepTime, stepDuration, isSubRollGhost ? 0.72 : 1.0);
+      this.advanceStep(stepDuration, stepCount);
     }
   }
 
-  private scheduleStep(stepIdx: number, time: number) {
+  private resolvePlayStep(stepCount: number): number {
+    const stut = this.loopFx.stutter;
+    if (stut === '1/8') {
+      const offset = this.stutterTick % 2;
+      const dir = this.loopFx.reverse ? -offset : offset;
+      return (((this.stutterAnchorStep + dir) % stepCount) + stepCount) % stepCount;
+    }
+    if (stut === '1/16' || stut === '1/32') {
+      return ((this.stutterAnchorStep % stepCount) + stepCount) % stepCount;
+    }
+    return ((this.currentStep % stepCount) + stepCount) % stepCount;
+  }
+
+  private computeStepDuration(): number {
+    if (!this.patternRef) return 0.125;
+    const secondsPerBeat = 60.0 / this.patternRef.bpm;
+    const sixteenth = secondsPerBeat / 4;
+    const isOddStep = this.barStep % 2 === 1;
+    const swingOffset = this.patternRef.swing * sixteenth * 0.55;
+    let stepDuration = isOddStep ? sixteenth - swingOffset : sixteenth + swingOffset;
+
+    if (this.loopFx.stutter === '1/32') {
+      stepDuration *= 0.5;
+    }
+    if (this.loopFx.speed === 'half') {
+      stepDuration *= 2.0;
+    }
+
+    if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
+      const elapsed = Math.max(0, this.nextStepTime - this.tapeStopStartTime);
+      const progress = Math.min(1, elapsed / 0.48);
+      stepDuration *= 1 + progress * 2.5;
+    }
+
+    return Math.max(0.025, stepDuration);
+  }
+
+  private scheduleStep(stepIdx: number, time: number, _stepDuration: number, velocityScale: number) {
     if (!this.patternRef || !this.ctx) return;
     const parts = this.patternRef.parts;
     const anySolo = parts.some((p) => p.solo);
@@ -414,28 +905,366 @@ export class ElectribeAudioEngine {
       if (anySolo ? !part.solo : part.mute) continue;
       const cell = part.steps[stepIdx];
       if (cell?.active) {
-        this.triggerPart(part, time, cell.accent);
+        this.triggerPart(part, time, cell.accent && velocityScale > 0.9, 0, velocityScale);
       }
     }
 
+    const sessionId = this.playSessionId;
     const delayMs = Math.max(0, (time - this.ctx.currentTime) * 1000);
-    window.setTimeout(() => {
-      if (this.isPlaying) {
+    const tid = window.setTimeout(() => {
+      this.pendingStepTimers.delete(tid);
+      if (this.isPlaying && this.playSessionId === sessionId) {
         this.onStepChange?.(stepIdx);
       }
     }, delayMs);
+    this.pendingStepTimers.add(tid);
   }
 
-  private advanceStep() {
-    if (!this.patternRef) return;
-    const secondsPerBeat = 60.0 / this.patternRef.bpm;
-    const sixteenth = secondsPerBeat / 4;
-    const isOddStep = this.currentStep % 2 === 1;
-    const swingOffset = this.patternRef.swing * sixteenth * 0.55;
-    const stepDuration = isOddStep ? sixteenth - swingOffset : sixteenth + swingOffset;
+  private advanceStep(stepDuration: number, stepCount: number) {
+    this.nextStepTime += stepDuration;
 
-    this.nextStepTime += Math.max(0.03, stepDuration);
-    this.currentStep = (this.currentStep + 1) % Math.max(1, this.patternRef.stepCount);
+    if (this.loopFx.stutter !== 'none') {
+      this.stutterTick++;
+      // Keep barStep aligned in background so releasing stutter stays in pocket
+      if (this.loopFx.stutter !== '1/32' || this.stutterTick % 2 === 0) {
+        this.barStep = this.loopFx.reverse
+          ? (this.barStep - 1 + stepCount) % stepCount
+          : (this.barStep + 1) % stepCount;
+      }
+    } else {
+      const dir = this.loopFx.reverse ? -1 : 1;
+      this.currentStep = (this.currentStep + dir + stepCount) % stepCount;
+      this.barStep = this.currentStep;
+    }
+  }
+
+  public async renderSequenceToWav(
+    pattern: PatternState,
+    loopFx: LoopFxState,
+    loopFxXy: { x: number; y: number }
+  ): Promise<Blob> {
+    await this.ensureInitialized(pattern.effects);
+    const sr = this.ctx?.sampleRate ?? 44100;
+
+    const stepCount = Math.max(1, Math.min(64, Math.round(pattern.stepCount)));
+    const secondsPerBeat = 60.0 / Math.max(40, Math.min(240, pattern.bpm));
+    const sixteenth = secondsPerBeat / 4;
+    const speedMult = loopFx.speed === 'half' ? 2.0 : 1.0;
+
+    // Exact per-step durations matching live swing & half-time timing
+    const order: number[] = [];
+    const durations: number[] = [];
+    let loopDurationSec = 0;
+
+    for (let i = 0; i < stepCount; i++) {
+      const stepIdx = loopFx.reverse ? stepCount - 1 - i : i;
+      const isOdd = stepIdx % 2 === 1;
+      const swingOffset = pattern.swing * sixteenth * 0.55;
+      const dur = Math.max(0.025, (isOdd ? sixteenth - swingOffset : sixteenth + swingOffset) * speedMult);
+      order.push(stepIdx);
+      durations.push(dur);
+      loopDurationSec += dur;
+    }
+
+    const loopFrames = Math.max(1, Math.round(loopDurationSec * sr));
+    // Warm up FX tails cleanly so the sliced final pass wraps seamlessly without clicks or cutoff
+    const warmupPasses = loopDurationSec < 1.8 ? 2 : 1;
+    const totalPasses = warmupPasses + 1;
+    const totalFrames = loopFrames * totalPasses + Math.round(sr * 0.05);
+
+    const offline = new OfflineAudioContext(2, totalFrames, sr);
+    const fx = pattern.effects;
+    const x = Math.max(0, Math.min(1, loopFxXy.x));
+    const y = Math.max(0, Math.min(1, loopFxXy.y));
+
+    // Offline Master Bus matching live architecture
+    const dryBus = offline.createGain();
+    const dryMixGain = offline.createGain();
+    const perfReverbSend = offline.createGain();
+    dryMixGain.gain.value = loopFx.reverb ? 1 - Math.max(0, x - 0.55) * 0.85 : 1;
+    perfReverbSend.gain.value = loopFx.reverb ? 0.35 + x * 0.72 : 0;
+
+    // Delay
+    const delayInput = offline.createGain();
+    const delayNode = offline.createDelay(1.5);
+    delayNode.delayTime.value = Math.max(0.02, Math.min(1.4, Number.isFinite(fx.delay.time) ? fx.delay.time : 0.28));
+    const delayDamp = offline.createBiquadFilter();
+    delayDamp.type = 'lowpass';
+    delayDamp.frequency.value = 3400;
+    const delayFeedback = offline.createGain();
+    delayFeedback.gain.value = fx.delay.enabled
+      ? Math.max(0, Math.min(0.84, Number.isFinite(fx.delay.feedback) ? fx.delay.feedback : 0.3))
+      : 0;
+    const delayWet = offline.createGain();
+    delayWet.gain.value = fx.delay.enabled ? Math.max(0, Math.min(1, fx.delay.mix)) : 0;
+
+    delayInput.connect(delayNode);
+    delayNode.connect(delayDamp);
+    delayDamp.connect(delayFeedback);
+    delayFeedback.connect(delayNode);
+    delayDamp.connect(delayWet);
+
+    // Reverb
+    const reverbInput = offline.createGain();
+    const convolver = offline.createConvolver();
+    const effectiveDecay = loopFx.reverb ? 0.45 + y * 2.95 : fx.reverb.decay;
+    const decayBucket = Math.max(1, Math.min(14, Math.round(effectiveDecay * 4)));
+    convolver.buffer = createReverbImpulse(offline, decayBucket / 4);
+    const reverbWet = offline.createGain();
+    const patternRevMix = fx.reverb.enabled ? Math.max(0, Math.min(1, fx.reverb.mix)) : 0;
+    reverbWet.gain.value = loopFx.reverb ? Math.max(patternRevMix, 0.38 + x * 0.58) : patternRevMix;
+
+    reverbInput.connect(convolver);
+    convolver.connect(reverbWet);
+
+    // Chorus
+    const chorusInput = offline.createGain();
+    const chorusDelay = offline.createDelay(0.1);
+    chorusDelay.delayTime.value = 0.018;
+    const chorusLfo = offline.createOscillator();
+    chorusLfo.type = 'sine';
+    chorusLfo.frequency.value = Math.max(0.1, Math.min(10, fx.chorus.rate));
+    const chorusLfoGain = offline.createGain();
+    chorusLfoGain.gain.value = fx.chorus.enabled ? Math.max(0, Math.min(1, fx.chorus.depth)) * 0.008 : 0;
+    const chorusWet = offline.createGain();
+    chorusWet.gain.value = fx.chorus.enabled ? Math.max(0, Math.min(1, fx.chorus.mix)) : 0;
+
+    chorusLfo.connect(chorusLfoGain);
+    chorusLfoGain.connect(chorusDelay.delayTime);
+    chorusInput.connect(chorusDelay);
+    chorusDelay.connect(chorusWet);
+    chorusLfo.start(0);
+
+    // Master Crush / Drive / Filter / Flanger / Compressor / Gain
+    const bitcrushShaper = offline.createWaveShaper();
+    bitcrushShaper.oversample = 'none';
+    bitcrushShaper.curve = this.getBitcrushCurve(fx.bitcrush.enabled ? fx.bitcrush.amount : 0);
+
+    const masterDriveShaper = offline.createWaveShaper();
+    masterDriveShaper.oversample = '2x';
+    masterDriveShaper.curve = this.getDriveCurve(fx.bitcrush.enabled ? fx.bitcrush.drive : 0);
+
+    const masterFilter = offline.createBiquadFilter();
+    masterFilter.type = fx.masterFilter.type;
+    masterFilter.frequency.value = Math.max(40, Math.min(18500, fx.masterFilter.cutoff));
+    masterFilter.Q.value = Math.max(0.5, Math.min(14, fx.masterFilter.resonance));
+
+    const flangerInput = offline.createGain();
+    const flangerDry = offline.createGain();
+    const flangerDelay = offline.createDelay(0.05);
+    const flangerFeedback = offline.createGain();
+    const flangerWet = offline.createGain();
+    const flangerLfo = offline.createOscillator();
+    flangerLfo.type = 'sine';
+    const flangerLfoGain = offline.createGain();
+
+    if (loopFx.flanger) {
+      flangerLfo.frequency.value = 0.16 + Math.pow(x, 1.45) * 6.0;
+      flangerDelay.delayTime.value = 0.0038 + x * 0.0038;
+      flangerLfoGain.gain.value = 0.0025 + y * 0.0008;
+      flangerFeedback.gain.value = Math.min(0.84, 0.22 + y * 0.62);
+      flangerDry.gain.value = 0.65;
+      flangerWet.gain.value = 0.55 + y * 0.28;
+    } else {
+      flangerLfo.frequency.value = 1.1;
+      flangerDelay.delayTime.value = 0.0045;
+      flangerLfoGain.gain.value = 0;
+      flangerFeedback.gain.value = 0;
+      flangerDry.gain.value = 1;
+      flangerWet.gain.value = 0;
+    }
+
+    flangerLfo.connect(flangerLfoGain);
+    flangerLfoGain.connect(flangerDelay.delayTime);
+    flangerLfo.start(0);
+
+    const masterCompressor = offline.createDynamicsCompressor();
+    masterCompressor.threshold.value = -10;
+    masterCompressor.knee.value = 12;
+    masterCompressor.ratio.value = 4;
+    masterCompressor.attack.value = 0.003;
+    masterCompressor.release.value = 0.12;
+
+    const masterGain = offline.createGain();
+    masterGain.gain.value = Math.max(0, Math.min(1.1, fx.masterVolume));
+
+    dryBus.connect(dryMixGain);
+    dryBus.connect(perfReverbSend);
+    perfReverbSend.connect(reverbInput);
+
+    dryMixGain.connect(bitcrushShaper);
+    delayWet.connect(bitcrushShaper);
+    reverbWet.connect(bitcrushShaper);
+    chorusWet.connect(bitcrushShaper);
+
+    bitcrushShaper.connect(masterDriveShaper);
+    masterDriveShaper.connect(masterFilter);
+    masterFilter.connect(flangerInput);
+
+    flangerInput.connect(flangerDry);
+    flangerInput.connect(flangerDelay);
+    flangerDelay.connect(flangerFeedback);
+    flangerFeedback.connect(flangerDelay);
+    flangerDelay.connect(flangerWet);
+
+    flangerDry.connect(masterCompressor);
+    flangerWet.connect(masterCompressor);
+    masterCompressor.connect(masterGain);
+    masterGain.connect(offline.destination);
+
+    // Local per-export reverse cache
+    const offlineRevCache = new Map<string, AudioBuffer>();
+    const getOfflineBuffer = (sampleId: string): AudioBuffer | undefined => {
+      const orig = this.samples.get(sampleId);
+      if (!orig || !loopFx.reverse) return orig;
+      let rev = offlineRevCache.get(sampleId);
+      if (!rev) {
+        rev = createReversedBuffer(offline, orig);
+        offlineRevCache.set(sampleId, rev);
+      }
+      return rev;
+    };
+
+    const anySolo = pattern.parts.some((p) => p.solo);
+    let lastOpenHat: { env: GainNode; src: AudioBufferSourceNode } | null = null;
+
+    for (let pass = 0; pass < totalPasses; pass++) {
+      let stepTime = pass * loopDurationSec;
+      for (let i = 0; i < stepCount; i++) {
+        const stepIdx = order[i];
+        const when = stepTime;
+
+        for (const part of pattern.parts) {
+          if (anySolo ? !part.solo : part.mute) continue;
+          const cell = part.steps[stepIdx];
+          if (!cell?.active) continue;
+
+          const buffer = getOfflineBuffer(part.sampleId);
+          if (!buffer) continue;
+
+          if (part.id === 3 && lastOpenHat) {
+            try {
+              lastOpenHat.env.gain.cancelScheduledValues(when);
+              lastOpenHat.env.gain.setTargetAtTime(0.0001, when, 0.003);
+              lastOpenHat.src.stop(when + 0.018);
+            } catch {
+              // ignore already stopped
+            }
+            lastOpenHat = null;
+          }
+
+          const totalPitch = Math.max(-24, Math.min(24, part.pitch));
+          const rate = Math.pow(2, totalPitch / 12);
+
+          const src = offline.createBufferSource();
+          src.buffer = buffer;
+          src.playbackRate.setValueAtTime(rate, when);
+
+          let voiceOut: AudioNode = src;
+          if (part.drive > 0.02) {
+            const shaper = offline.createWaveShaper();
+            shaper.curve = this.getDriveCurve(part.drive);
+            src.connect(shaper);
+            voiceOut = shaper;
+          }
+
+          const filter = offline.createBiquadFilter();
+          filter.type = part.filter.type;
+          const baseCut = Math.max(60, Math.min(18000, part.filter.cutoff));
+          const egInt = part.filter.egInt ?? 0;
+
+          if (Math.abs(egInt) > 0.04) {
+            const startFreq = Math.max(60, Math.min(18500, baseCut * Math.pow(2, egInt * 3.0)));
+            filter.frequency.setValueAtTime(startFreq, when);
+            filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + part.decay * 0.25);
+          } else {
+            filter.frequency.setValueAtTime(baseCut, when);
+          }
+          filter.Q.setValueAtTime(Math.max(0.5, Math.min(14, part.filter.resonance)), when);
+          voiceOut.connect(filter);
+
+          let lfo: OscillatorNode | null = null;
+          if (part.modulation && part.modulation.depth > 0.03) {
+            lfo = offline.createOscillator();
+            lfo.type = 'sine';
+            lfo.frequency.setValueAtTime(Math.max(0.2, Math.min(20, part.modulation.speed)), when);
+            const lfoGain = offline.createGain();
+            if (part.modulation.dest === 'pitch') {
+              lfoGain.gain.setValueAtTime(part.modulation.depth * 320, when);
+              lfo.connect(lfoGain);
+              lfoGain.connect(src.detune);
+            } else {
+              lfoGain.gain.setValueAtTime(part.modulation.depth * baseCut * 0.45, when);
+              lfo.connect(lfoGain);
+              lfoGain.connect(filter.frequency);
+            }
+            lfo.start(when);
+          }
+
+          const envGain = offline.createGain();
+          const velBoost = cell.accent ? 1.18 : 0.92;
+          const targetGain = Math.max(0.001, Math.min(1.3, part.level * velBoost));
+          const maxDur = buffer.duration / Math.max(0.2, rate);
+          const attackSec = Math.max(0.0012, (part.attack ?? 0) * 0.09);
+          const decayTime = Math.max(0.045, maxDur * Math.pow(part.decay, 1.35));
+          const stopAt = when + Math.min(maxDur + 0.03, Math.max(attackSec + 0.045, decayTime + 0.06));
+          const fadeOutStart = Math.max(when + attackSec + 0.005, stopAt - 0.004);
+
+          envGain.gain.setValueAtTime(0.0001, when);
+          envGain.gain.linearRampToValueAtTime(targetGain, when + attackSec);
+
+          if (part.decay < 0.96) {
+            const expEnd = Math.max(when + attackSec + 0.015, Math.min(fadeOutStart, when + decayTime));
+            envGain.gain.exponentialRampToValueAtTime(0.001, expEnd);
+          }
+          envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.001);
+
+          filter.connect(envGain);
+
+          const panner = offline.createStereoPanner();
+          panner.pan.setValueAtTime(Math.max(-1, Math.min(1, part.pan)), when);
+          envGain.connect(panner);
+          panner.connect(dryBus);
+
+          const fxScale = part.ifxOn ? 1 : 0.25;
+          if (part.delaySend * fxScale > 0.01) {
+            const dSend = offline.createGain();
+            dSend.gain.setValueAtTime(part.delaySend * fxScale, when);
+            panner.connect(dSend);
+            dSend.connect(delayInput);
+          }
+          if (part.reverbSend * fxScale > 0.01) {
+            const rSend = offline.createGain();
+            rSend.gain.setValueAtTime(part.reverbSend * fxScale, when);
+            panner.connect(rSend);
+            rSend.connect(reverbInput);
+          }
+          if (part.chorusSend * fxScale > 0.01) {
+            const cSend = offline.createGain();
+            cSend.gain.setValueAtTime(part.chorusSend * fxScale, when);
+            panner.connect(cSend);
+            cSend.connect(chorusInput);
+          }
+
+          if (part.id === 4) {
+            lastOpenHat = { env: envGain, src };
+          }
+
+          src.start(when);
+          src.stop(stopAt);
+          if (lfo) lfo.stop(stopAt);
+        }
+
+        stepTime += durations[i];
+      }
+    }
+
+    const rendered = await offline.startRendering();
+    const left = rendered.getChannelData(0);
+    const right = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : left;
+    const startFrame = warmupPasses * loopFrames;
+
+    return encodeStereoPcmWav(left, right, sr, startFrame, loopFrames);
   }
 }
 

@@ -1,15 +1,79 @@
 import { BUILTIN_SAMPLES } from './sampleBank';
 import { DrumPart, EffectsState, PatternState, RandomStyle, SampleCategory, StepCell } from './types';
 
+export const MAX_STEPS = 64;
+
 function emptySteps(): StepCell[] {
-  return Array.from({ length: 16 }, () => ({ active: false, accent: false }));
+  return Array.from({ length: MAX_STEPS }, () => ({ active: false, accent: false }));
 }
 
 function stepsFromMask(mask: number[], accentMask: number[] = []): StepCell[] {
-  return Array.from({ length: 16 }, (_, idx) => ({
-    active: mask[idx] === 1,
-    accent: accentMask[idx] === 1,
-  }));
+  return Array.from({ length: MAX_STEPS }, (_, idx) => {
+    const srcIdx = idx < 16 ? idx : -1;
+    return {
+      active: srcIdx >= 0 && mask[srcIdx] === 1,
+      accent: srcIdx >= 0 && accentMask[srcIdx] === 1,
+    };
+  });
+}
+
+export function normalizePatternSteps(p: PatternState): PatternState {
+  const stepCount = Math.max(1, Math.min(MAX_STEPS, p.stepCount || 16));
+  const needsPad = p.parts.some((part) => part.steps.length < MAX_STEPS);
+  if (!needsPad && stepCount === p.stepCount) return p;
+
+  return {
+    ...p,
+    stepCount,
+    parts: p.parts.map((part) => {
+      if (part.steps.length >= MAX_STEPS) return part;
+      const padded = Array.from({ length: MAX_STEPS }, (_, idx) =>
+        part.steps[idx] ? { ...part.steps[idx] } : { active: false, accent: false }
+      );
+      return { ...part, steps: padded };
+    }),
+  };
+}
+
+export function updatePatternStepCount(p: PatternState, nextCount: number): PatternState {
+  const clamped = Math.max(1, Math.min(MAX_STEPS, Math.round(nextCount)));
+  const normalized = normalizePatternSteps(p);
+  if (clamped <= normalized.stepCount) {
+    return { ...normalized, stepCount: clamped };
+  }
+
+  // If bars beyond the old stepCount are completely untouched, tile bar 1 (steps 0..15)
+  // into newly revealed bars so extending from 16 to 32/64 steps keeps grooving immediately.
+  const prevBars = Math.ceil(normalized.stepCount / 16);
+  const nextBars = Math.ceil(clamped / 16);
+  if (nextBars <= prevBars) {
+    return { ...normalized, stepCount: clamped };
+  }
+
+  const checkFrom = prevBars * 16;
+  const checkTo = nextBars * 16;
+  const hasEditsInNewBars = normalized.parts.some((part) =>
+    part.steps.slice(checkFrom, checkTo).some((c) => c.active)
+  );
+
+  if (hasEditsInNewBars) {
+    return { ...normalized, stepCount: clamped };
+  }
+
+  return {
+    ...normalized,
+    stepCount: clamped,
+    parts: normalized.parts.map((part) => {
+      const nextSteps = part.steps.map((cell, idx) => {
+        if (idx >= checkFrom && idx < checkTo) {
+          const src = part.steps[idx % 16];
+          return src ? { ...src } : cell;
+        }
+        return cell;
+      });
+      return { ...part, steps: nextSteps };
+    }),
+  };
 }
 
 export function createDefaultEffects(): EffectsState {
@@ -380,6 +444,82 @@ export const FACTORY_PRESETS: PatternState[] = (() => {
   p7Parts[7].sampleId = 'sy-dub';
   p7Parts[7].steps = stepsFromMask([1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
 
+  // 009: TR-606 Acid
+  const p8Parts = createDefaultParts();
+  p8Parts[0].sampleId = 'bd-606';
+  p8Parts[0].steps = stepsFromMask([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0], [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  p8Parts[1].sampleId = 'sd-606';
+  p8Parts[1].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+  p8Parts[2].sampleId = 'cp-electro';
+  p8Parts[2].steps = stepsFromMask([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+  p8Parts[3].sampleId = 'ch-606';
+  p8Parts[3].steps = stepsFromMask([1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1], [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  p8Parts[4].sampleId = 'oh-606';
+  p8Parts[4].steps = stepsFromMask([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  p8Parts[5].sampleId = 'tm-606';
+  p8Parts[5].steps = stepsFromMask([0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+  p8Parts[6].sampleId = 'pc-cowbell';
+  p8Parts[6].steps = stepsFromMask([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+  p8Parts[7].sampleId = 'sy-acid';
+  p8Parts[7].steps = stepsFromMask([1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0], [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
+
+  // 010: TR-707 Synthpop
+  const p9Parts = createDefaultParts();
+  p9Parts[0].sampleId = 'bd-707';
+  p9Parts[0].steps = stepsFromMask([1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  p9Parts[1].sampleId = 'sd-707';
+  p9Parts[1].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+  p9Parts[2].sampleId = 'cp-707';
+  p9Parts[2].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1]);
+  p9Parts[3].sampleId = 'ch-909';
+  p9Parts[3].steps = stepsFromMask([1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]);
+  p9Parts[4].sampleId = 'oh-ride';
+  p9Parts[4].steps = stepsFromMask([0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+  p9Parts[5].sampleId = 'tm-mid';
+  p9Parts[5].steps = stepsFromMask([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
+  p9Parts[6].sampleId = 'pc-agogo';
+  p9Parts[6].steps = stepsFromMask([0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+  p9Parts[7].sampleId = 'sy-arp';
+  p9Parts[7].steps = stepsFromMask([1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0]);
+
+  // 011: TR-808 Miami
+  const p10Parts = createDefaultParts();
+  p10Parts[0].sampleId = 'bd-808';
+  p10Parts[0].steps = stepsFromMask([1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0], [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+  p10Parts[1].sampleId = 'sd-analog';
+  p10Parts[1].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+  p10Parts[2].sampleId = 'cp-electro';
+  p10Parts[2].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0]);
+  p10Parts[3].sampleId = 'ch-808';
+  p10Parts[3].steps = stepsFromMask([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
+  p10Parts[4].sampleId = 'oh-808';
+  p10Parts[4].steps = stepsFromMask([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1]);
+  p10Parts[5].sampleId = 'tm-low';
+  p10Parts[5].steps = stepsFromMask([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+  p10Parts[6].sampleId = 'pc-cowbell';
+  p10Parts[6].steps = stepsFromMask([1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  p10Parts[7].sampleId = 'sy-sub';
+  p10Parts[7].steps = stepsFromMask([1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+
+  // 012: Hand Drum Jam (Djembe, Cajon, Conga, Bongo, Darbuka, Shaker, Kalimba)
+  const p11Parts = createDefaultParts();
+  p11Parts[0].sampleId = 'bd-djembe';
+  p11Parts[0].steps = stepsFromMask([1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  p11Parts[1].sampleId = 'sd-cajon';
+  p11Parts[1].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+  p11Parts[2].sampleId = 'cp-snap';
+  p11Parts[2].steps = stepsFromMask([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+  p11Parts[3].sampleId = 'ch-shaker';
+  p11Parts[3].steps = stepsFromMask([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  p11Parts[4].sampleId = 'ch-tamb';
+  p11Parts[4].steps = stepsFromMask([0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  p11Parts[5].sampleId = 'tm-conga';
+  p11Parts[5].steps = stepsFromMask([0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0], [0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  p11Parts[6].sampleId = 'tm-darbuka';
+  p11Parts[6].steps = stepsFromMask([0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1]);
+  p11Parts[7].sampleId = 'pc-kalimba';
+  p11Parts[7].steps = stepsFromMask([1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0]);
+
   const fxHouse = createDefaultEffects();
   fxHouse.delay.time = 0.35;
   fxHouse.delay.mix = 0.2;
@@ -397,6 +537,13 @@ export const FACTORY_PRESETS: PatternState[] = (() => {
   fxPoly.bitcrush.drive = 0.22;
   fxPoly.chorus.enabled = true;
 
+  const fxHandDrum = createDefaultEffects();
+  fxHandDrum.activeIfx = 'reverb';
+  fxHandDrum.reverb.enabled = true;
+  fxHandDrum.reverb.decay = 1.65;
+  fxHandDrum.reverb.mix = 0.32;
+  fxHandDrum.delay.mix = 0.12;
+
   return [
     { id: 'preset-01', name: '001 Magician 1', bpm: 134, swing: 0.08, stepCount: 16, parts: p0Parts, effects: createDefaultEffects() },
     { id: 'preset-02', name: '002 Berlin Minimal', bpm: 128, swing: 0.06, stepCount: 16, parts: p1Parts, effects: createDefaultEffects() },
@@ -406,11 +553,15 @@ export const FACTORY_PRESETS: PatternState[] = (() => {
     { id: 'preset-06', name: '006 Jungle 165', bpm: 165, swing: 0.02, stepCount: 16, parts: p5Parts, effects: createDefaultEffects() },
     { id: 'preset-07', name: '007 Dub Chord Tech', bpm: 122, swing: 0.14, stepCount: 16, parts: p6Parts, effects: fxDub },
     { id: 'preset-08', name: '008 12-Step Poly', bpm: 136, swing: 0.12, stepCount: 12, parts: p7Parts, effects: fxPoly },
+    { id: 'preset-09', name: '009 TR-606 Acid', bpm: 126, swing: 0.06, stepCount: 16, parts: p8Parts, effects: createDefaultEffects() },
+    { id: 'preset-10', name: '010 TR-707 Synthpop', bpm: 118, swing: 0.04, stepCount: 16, parts: p9Parts, effects: fxHouse },
+    { id: 'preset-11', name: '011 TR-808 Miami', bpm: 128, swing: 0.08, stepCount: 16, parts: p10Parts, effects: createDefaultEffects() },
+    { id: 'preset-12', name: '012 Hand Drum Jam', bpm: 112, swing: 0.16, stepCount: 16, parts: p11Parts, effects: fxHandDrum },
   ];
 })();
 
 function generateEuclidean(steps: number, pulses: number, rotation = 0): boolean[] {
-  const s = Math.max(1, Math.min(16, steps));
+  const s = Math.max(1, Math.min(MAX_STEPS, steps));
   const p = Math.max(0, Math.min(s, pulses));
   if (p === 0) return Array(s).fill(false);
   if (p === s) return Array(s).fill(true);
@@ -447,16 +598,25 @@ const STYLE_POOL: Exclude<RandomStyle, 'smart'>[] = [
 ];
 
 export function generateRandomPartSteps(partIdx: number, stepCount: number): StepCell[] {
-  const steps: StepCell[] = Array.from({ length: 16 }, () => ({ active: false, accent: false }));
+  const activeCount = Math.max(1, Math.min(MAX_STEPS, stepCount));
+  const steps: StepCell[] = Array.from({ length: MAX_STEPS }, () => ({
+    active: false,
+    accent: false,
+  }));
+  const barScale = Math.max(1, activeCount / 16);
   const pulses =
     partIdx === 0
-      ? 3 + Math.floor(Math.random() * 3)
+      ? Math.round((3 + Math.floor(Math.random() * 3)) * barScale)
       : partIdx === 3
-        ? Math.max(4, Math.floor(stepCount * 0.55))
-        : 2 + Math.floor(Math.random() * 4);
-  const euc = generateEuclidean(stepCount, Math.min(stepCount, pulses), Math.floor(Math.random() * stepCount));
-  for (let s = 0; s < stepCount; s++) {
-    const hit = euc[s] || (prob(0.12));
+        ? Math.max(4, Math.floor(activeCount * 0.55))
+        : Math.round((2 + Math.floor(Math.random() * 4)) * barScale);
+  const euc = generateEuclidean(
+    activeCount,
+    Math.min(activeCount, pulses),
+    Math.floor(Math.random() * activeCount)
+  );
+  for (let s = 0; s < activeCount; s++) {
+    const hit = euc[s] || prob(0.12);
     steps[s] = { active: hit, accent: hit && prob(0.28) };
   }
   return steps;
@@ -474,11 +634,14 @@ export function generateRandomPattern(
       ? STYLE_POOL[Math.floor(Math.random() * STYLE_POOL.length)]
       : options.style;
 
-  // Random patterns are always 16 steps long
+  // Random patterns generate a crisp 16-step groove
   const stepCount = 16;
 
   const newParts = current.parts.map((part, partIdx) => {
-    const steps: StepCell[] = Array.from({ length: 16 }, () => ({ active: false, accent: false }));
+    const steps: StepCell[] = Array.from({ length: MAX_STEPS }, () => ({
+      active: false,
+      accent: false,
+    }));
 
     if (resolvedStyle === 'euclidean') {
       const pulseRanges: Record<number, [number, number]> = {

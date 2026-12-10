@@ -57,7 +57,7 @@ export interface DrumPart {
   modulation: PartModulation;
   mute: boolean;
   solo: boolean;
-  steps: StepCell[]; // always length 16, active loop uses pattern.stepCount
+  steps: StepCell[]; // always length 64, active loop uses pattern.stepCount (1 - 64)
 }
 
 export type InsertFxType = 'delay' | 'reverb' | 'bitcrush' | 'chorus';
@@ -120,9 +120,29 @@ export interface PatternState {
   name: string;
   bpm: number;
   swing: number; // 0 - 0.55
-  stepCount: number; // 1 - 16
+  stepCount: number; // 1 - 64
   parts: DrumPart[];
   effects: EffectsState;
 }
 
-export type XyPadTarget = 'touchScale' | 'masterFx' | 'partFilter' | 'delayFx';
+export type XyPadTarget =
+  | 'touchScale'
+  | 'masterFx'
+  | 'partFilter'
+  | 'delayFx'
+  | 'loopFlanger'
+  | 'loopReverb'
+  | 'loopFlangerReverb';
+
+export type LoopStutterMode = 'none' | '1/8' | '1/16' | '1/32';
+export type LoopSpeedMode = 'normal' | 'half';
+
+export interface LoopFxState {
+  reverse: boolean;
+  stutter: LoopStutterMode;
+  speed: LoopSpeedMode;
+  tapeStop: boolean;
+  flanger: boolean;
+  reverb: boolean;
+}
+
