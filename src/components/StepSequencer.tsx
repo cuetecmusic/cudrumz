@@ -4,7 +4,8 @@ import { BUILTIN_SAMPLES } from '../audio/sampleBank';
 import { FACTORY_PRESETS } from '../audio/randomizer';
 import { DrumPart, PadMode, RandomStyle, SampleDef } from '../audio/types';
 
-interface StepSequencerProps {
+interface StepSequencerProps { 
+  compact?: boolean;
   parts: DrumPart[];
   stepCount: number;
   currentStep: number;
@@ -55,7 +56,8 @@ const QUICK_RANDOM_STYLES: { style: RandomStyle; label: string }[] = [
 
 const SHORT_PART_CODES = ['kick', 'snr', 'clp', 'ch', 'oh', 'tom', 'perc', 'synth'];
 
-export const StepSequencer: React.FC<StepSequencerProps> = ({
+export const StepSequencer: React.FC<StepSequencerProps> = ({  
+  compact = false,
   parts,
   stepCount,
   currentStep,
@@ -77,6 +79,109 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
   const allSamples = [...BUILTIN_SAMPLES, ...customSamples];
   const anySolo = parts.some((p) => p.solo);
 
+  if (compact) {
+    return (
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        className="cudrumz-compact-sequencer flex flex-col gap-2 w-full min-h-0 select-none"
+      >
+        <div className="cudrumz-compact-tracks grid grid-cols-8 gap-1">
+          {parts.map((part) => {
+            const selected = part.id === selectedPartId;
+            const sample = allSamples.find((s) => s.id === part.sampleId);
+            const hits = part.steps.slice(0, stepCount).filter((s) => s.active).length;
+
+            return (
+              <button
+                key={part.id}
+                type="button"
+                onClick={() => {
+                  onSelectPart(part.id);
+                  onTriggerPart(part.id);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  onToggleMute(part.id);
+                }}
+                title={`${part.name} – ${sample?.name ?? 'Sample'}`}
+                className={`te-key rounded-md px-1 py-1.5 flex flex-col items-center justify-center gap-1 min-w-0 ${
+                  selected
+                    ? 'ring-1 ring-[#ff5500] bg-[#303744]'
+                    : 'text-zinc-400'
+                }`}
+              >
+                <span className="text-[9px] font-mono-tech font-bold truncate max-w-full">
+                  {SHORT_PART_CODES[part.id] ?? part.shortLabel}
+                </span>
+                <span className={`w-2 h-2 rounded-full ${
+                  part.mute
+                    ? 'bg-rose-500'
+                    : selected
+                      ? 'bg-[#ff5500] shadow-[0_0_7px_#ff5500]'
+                      : hits > 0
+                        ? 'bg-sky-400'
+                        : 'bg-zinc-600'
+                }`} />
+                <span className="text-[8px] text-zinc-500 font-mono-tech">
+                  {hits}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="cudrumz-led-strip te-well rounded-lg px-2 py-2">
+          <div className="grid grid-cols-16 gap-1.5">
+            {Array.from({ length: 16 }, (_, idx) => {
+              const active = activePart.steps[idx]?.active;
+              const accent = activePart.steps[idx]?.accent;
+              const inLoop = idx < stepCount;
+              const playhead = isPlaying && currentStep === idx;
+
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={!inLoop}
+                  aria-label={`Step ${idx + 1}${active ? ', aktiv' : ', inaktiv'}`}
+                  onClick={() => onToggleStep(selectedPartId, idx)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (inLoop) onToggleStep(selectedPartId, idx, true);
+                  }}
+                  className={`cudrumz-led-step rounded-md flex flex-col items-center justify-center gap-1 ${
+                    !inLoop ? 'opacity-20' : ''
+                  } ${playhead ? 'ring-1 ring-white' : ''}`}
+                >
+                  <span className="text-[8px] font-mono-tech text-zinc-500">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span className={`cudrumz-led-dot ${
+                    playhead
+                      ? 'bg-white shadow-[0_0_10px_#fff]'
+                      : active
+                        ? accent
+                          ? 'bg-amber-400 shadow-[0_0_9px_#fbbf24]'
+                          : 'bg-[#ff5500] shadow-[0_0_9px_#ff5500]'
+                        : 'bg-zinc-700'
+                  }`} />
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex justify-between px-1 pt-1">
+            <span className="text-[8px] text-zinc-500 font-mono-tech">
+              {activePart.name}
+            </span>
+            <span className="text-[8px] text-zinc-500 font-mono-tech">
+              {stepCount} STEPS
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
