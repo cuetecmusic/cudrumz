@@ -1892,6 +1892,7 @@ export default function App() {
               </div>
 
               <StepSequencer
+                compact
                 parts={pattern.parts}
                 stepCount={pattern.stepCount}
                 currentStep={currentStep}
