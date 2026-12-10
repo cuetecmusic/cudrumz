@@ -572,6 +572,7 @@ html, body, #root {
     max-height: 108px !important;
     grid-template-columns: minmax(350px, 0.75fr) minmax(0, 1fr) !important;
 }
+}
 /* Portrait fallback */
 @media (orientation: portrait) and (max-width: 900px) {
   .landscape-root {
