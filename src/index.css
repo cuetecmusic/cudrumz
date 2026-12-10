@@ -289,39 +289,48 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
-    grid-column: 1 / span 8 !important;
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: minmax(0, 1fr) 108px !important;
-    align-content: stretch !important;
-    align-items: stretch !important;
-    gap: 5px !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    overflow: hidden !important;
-  }
 
-  /* Encoder panel */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) {
-    grid-row: 1 !important;
-    display: grid !important;
-    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    max-height: none !important;
-    padding: 6px !important;
-    gap: 5px !important;
-    overflow: hidden !important;
-  }
+/* Effekt-Rack links: volle verfügbare Höhe */
+.landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
+  grid-column: 1 / span 8 !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: minmax(0, 1fr) 108px !important;
+  align-content: stretch !important;
+  align-items: stretch !important;
+  gap: 5px !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
 
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) > div {
-    min-width: 0 !important;
-    min-height: 0 !important;
-    gap: 4px !important;
-    padding-left: 4px !important;
-    padding-right: 4px !important;
-  }
+/* Sechs Effekt-Module gleichmäßig verteilen */
+.landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) {
+  grid-row: 1 !important;
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  grid-template-rows: minmax(0, 1fr) !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  padding: 6px !important;
+  gap: 5px !important;
+  overflow: hidden !important;
+}
+
+.landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) > div {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+
+/* Untere Bedienelemente */
+.landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(2) {
+  grid-row: 2 !important;
+  min-height: 0 !important;
+  height: 108px !important;
+}
+
 
 
   /* Sequencer: compact centered instrument pads + step pads */
