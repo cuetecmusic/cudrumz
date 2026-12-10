@@ -278,15 +278,6 @@ html, body, #root {
   }
 }
 
- 48px) !important;
-    align-items: center !important;
-    justify-items: center !important;
-    gap: 4px !important;
-    height: 100px !important;
-    min-height: 100px !important;
-  }
-
-}
 /* CUDRUMZ – CLEAN LANDSCAPE LAYOUT */
 @media (orientation: landscape) {
   html, body, #root {
