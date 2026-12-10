@@ -282,7 +282,7 @@ html, body, #root {
 @media (orientation: landscape) and (max-height: 900px) {
 
   .landscape-desktop > .grid.grid-cols-12 > .col-span-3 {
-    grid-column: span 3 / span 3 !important;
+    grid-column: span 10 / span 3 !important;
     display: flex !important;
     flex-direction: column !important;
     min-height: 0 !important;
@@ -290,7 +290,7 @@ html, body, #root {
   }
 
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
-    grid-column: span 9 / span 9 !important;
+    grid-column: span 1 / span 9 !important;
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: minmax(0, 1fr) 154px !important;
