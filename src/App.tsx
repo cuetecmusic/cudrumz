@@ -1293,7 +1293,7 @@ export default function App() {
           {/* Main Desktop Grid */}
           <div className="grid grid-cols-12 gap-4 items-stretch">
             {/* Left Column: OLED + Transport + XY Pad */}
-            <div className="col-span-2 flex flex-col justify-between gap-3">
+            <div className="col-span-3 flex flex-col justify-between gap-3">
               <OledDisplay
                 pattern={pattern}
                 selectedPart={selectedPart}
@@ -1391,7 +1391,7 @@ export default function App() {
             </div>
 
             {/* Right Section: 5 TE Color-Coded Encoder Modules + Mode Bar + 2x8 Pads */}
-            <div className="col-span-10 flex flex-col justify-between gap-3">
+            <div className="col-span-9 flex flex-col justify-between gap-3">
               <div className="grid grid-cols-6 gap-2.5 te-well rounded-xl p-3">
                 {/* Preset & Sample Nav */}
                 <div className="flex flex-col items-center justify-between gap-2">
