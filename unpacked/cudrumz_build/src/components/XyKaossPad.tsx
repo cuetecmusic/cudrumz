@@ -17,6 +17,7 @@ const TARGET_HINT: Record<XyPadTarget, string> = {
   masterFx: 'master cutoff / res',
   partFilter: 'part cutoff / res',
   delayFx: 'delay time / fdbk',
+  loopBitcrusher: 'bitcrusher · bits / mix',
   loopFlanger: 'flanger · rate / fdbk',
   loopReverb: 'reverb · wash / size',
   loopFlangerReverb: 'flanger + reverb · xy',
@@ -96,6 +97,7 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
 
   const isFlanger = target === 'loopFlanger' || target === 'loopFlangerReverb';
   const isReverb = target === 'loopReverb';
+  const isBitcrusher = target === 'loopBitcrusher';
 
   const lineClass = isFlanger
     ? 'bg-sky-400/50'
@@ -133,7 +135,9 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
             ? 'ring-1 ring-sky-400/45'
             : isReverb
               ? 'ring-1 ring-emerald-400/45'
-              : ''
+              : isBitcrusher
+                ? 'ring-1 ring-[#ff5500]/55'
+                : ''
         } ${compact ? '' : 'min-h-[120px]'}`}
       >
         {/* Minimal dot matrix grid */}
@@ -149,7 +153,7 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
         <div className="absolute inset-y-0 left-1/2 w-px bg-sky-200/[0.06] pointer-events-none" />
         <div className="absolute inset-x-0 top-1/2 h-px bg-sky-200/[0.06] pointer-events-none" />
 
-        {(isTouching || hold || isFlanger || isReverb) && (
+        {(isTouching || hold || isBitcrusher || isFlanger || isReverb) && (
           <>
             <div
               className={`absolute top-0 bottom-0 w-px pointer-events-none ${lineClass}`}

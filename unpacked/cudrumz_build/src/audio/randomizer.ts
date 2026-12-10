@@ -291,6 +291,18 @@ export function createDefaultParts(): DrumPart[] {
   ];
 }
 
+export function createEmptyInitPattern(): PatternState {
+  return {
+    id: 'init-00',
+    name: 'init pattern',
+    bpm: 126,
+    swing: 0,
+    stepCount: 16,
+    parts: createDefaultParts(),
+    effects: createDefaultEffects(),
+  };
+}
+
 export const FACTORY_PRESETS: PatternState[] = (() => {
   // 001: Magician 1 (Classic Electribe Blue opener!)
   const p0Parts = createDefaultParts();

@@ -130,6 +130,7 @@ export type XyPadTarget =
   | 'masterFx'
   | 'partFilter'
   | 'delayFx'
+  | 'loopBitcrusher'
   | 'loopFlanger'
   | 'loopReverb'
   | 'loopFlangerReverb';
@@ -138,7 +139,7 @@ export type LoopStutterMode = 'none' | '1/8' | '1/16' | '1/32';
 export type LoopSpeedMode = 'normal' | 'half';
 
 export interface LoopFxState {
-  reverse: boolean;
+  bitcrusher: boolean;
   stutter: LoopStutterMode;
   speed: LoopSpeedMode;
   tapeStop: boolean;

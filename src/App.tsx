@@ -3,6 +3,7 @@ import { Dices, Download, Upload, X } from 'lucide-react';
 import { audioEngine } from './audio/engine';
 import {
   createDefaultParts,
+  createEmptyInitPattern,
   FACTORY_PRESETS,
   generateRandomPartSteps,
   generateRandomPattern,
@@ -51,7 +52,32 @@ const RANDOM_STYLE_OPTIONS: { id: RandomStyle; label: string }[] = [
   { id: 'chaos', label: 'idm chaos' },
 ];
 
+function detectInstalledAndroidApp(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('platform') === 'android') return true;
+  const ua = navigator.userAgent || '';
+  const isAndroid = /Android/i.test(ua);
+  const cap = (
+    window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
+    }
+  ).Capacitor;
+  if (cap) {
+    if (cap.getPlatform?.() === 'android') return true;
+    if (cap.isNativePlatform?.() && isAndroid) return true;
+  }
+  if (!isAndroid) return false;
+  const isWebView = /;\s*wv\)/i.test(ua) || /\bVersion\/\d+\.\d+\b/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)').matches ||
+    document.referrer.startsWith('android-app://');
+  return isWebView || isStandalone;
+}
+
 export default function App() {
+  const [isAndroidApp] = useState<boolean>(() => detectInstalledAndroidApp());
+
   const [pattern, setPattern] = useState<PatternState>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -59,7 +85,7 @@ export default function App() {
     } catch {
       // Ignore storage parse failure
     }
-    return clonePattern(FACTORY_PRESETS[0]);
+    return createEmptyInitPattern();
   });
 
   const [selectedPartId, setSelectedPartId] = useState<number>(0);
@@ -88,7 +114,7 @@ export default function App() {
   const [exportingWav, setExportingWav] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
   const [loopFx, setLoopFx] = useState<LoopFxState>({
-    reverse: false,
+    bitcrusher: false,
     stutter: 'none',
     speed: 'normal',
     tapeStop: false,
@@ -121,17 +147,19 @@ export default function App() {
   const xyTarget: XyPadTarget =
     loopFx.flanger && loopFx.reverb
       ? 'loopFlangerReverb'
-      : loopFx.flanger
-        ? 'loopFlanger'
-        : loopFx.reverb
-          ? 'loopReverb'
-          : touchScale
-            ? 'touchScale'
-            : masterFxMode
-              ? 'masterFx'
-              : pattern.effects.activeIfx === 'delay'
-                ? 'delayFx'
-                : 'partFilter';
+      : loopFx.bitcrusher
+        ? 'loopBitcrusher'
+        : loopFx.flanger
+          ? 'loopFlanger'
+          : loopFx.reverb
+            ? 'loopReverb'
+            : touchScale
+              ? 'touchScale'
+              : masterFxMode
+                ? 'masterFx'
+                : pattern.effects.activeIfx === 'delay'
+                  ? 'delayFx'
+                  : 'partFilter';
 
   const flashPad = useCallback((partId: number) => {
     const stamp = Date.now();
@@ -320,7 +348,7 @@ export default function App() {
   const handleXyChange = useCallback(
     async (x: number, y: number, isDown = false) => {
       setXyPos({ x, y });
-      if (loopFxRef.current.flanger || loopFxRef.current.reverb) {
+      if (loopFxRef.current.bitcrusher || loopFxRef.current.flanger || loopFxRef.current.reverb) {
         audioEngine.setLoopFxXy(x, y);
         void audioEngine.ensureInitialized(patternRef.current.effects);
         return;
@@ -494,7 +522,7 @@ export default function App() {
       onContextMenu={(e) => e.preventDefault()}
       className="fixed inset-0 bg-[#0b121d] text-zinc-100 flex items-center justify-center overflow-hidden select-none"
     >
-      <div className="cudrumz-stage">
+      <div className={`cudrumz-stage${isAndroidApp ? ' is-android-app' : ''}`}>
         <input
           ref={fileInputRef}
           type="file"
@@ -649,7 +677,11 @@ export default function App() {
                   </h1>
                 </div>
 
-                <div className="flex items-center gap-2 lg:gap-3 pl-2 lg:pl-3 border-l border-sky-200/15 shrink-0">
+                <div
+                  className={`flex items-center ${
+                    isAndroidApp ? 'gap-3 pl-3' : 'gap-2 lg:gap-3 pl-2 lg:pl-3'
+                  } border-l border-sky-200/15 shrink-0`}
+                >
                   <RotaryKnob
                     label="vol"
                     value={pattern.effects.masterVolume}
@@ -672,7 +704,7 @@ export default function App() {
                     value={pattern.swing}
                     min={0}
                     max={0.55}
-                    defaultValue={0.08}
+                    defaultValue={0}
                     size="xxs"
                     color="blue"
                     inline
@@ -684,7 +716,7 @@ export default function App() {
                     value={pattern.bpm}
                     min={60}
                     max={200}
-                    defaultValue={134}
+                    defaultValue={126}
                     size="xxs"
                     color="orange"
                     inline
@@ -697,7 +729,9 @@ export default function App() {
               {/* Teenage Engineering-style Machined Speaker Grille */}
               <div
                 aria-hidden="true"
-                className="flex-1 flex items-center justify-center min-w-0 px-1"
+                className={`flex-1 flex items-center ${
+                  isAndroidApp ? 'justify-end pr-1' : 'justify-center px-1'
+                } min-w-0`}
               >
                 <div className="te-well rounded-full px-2.5 py-1 flex items-center justify-center border border-sky-200/10 max-w-full overflow-hidden">
                   <svg
@@ -723,64 +757,70 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Pattern & Randomizer Strip */}
-              <div className="flex items-center gap-1 lg:gap-1.5 te-well px-1.5 lg:px-2.5 py-0.5 lg:py-1 rounded-lg shrink-0">
-              <button
-                type="button"
-                onClick={() => handleRandomPattern()}
-                className="px-2 lg:px-2.5 py-1 rounded bg-[#ff5500] hover:bg-[#ff661a] text-white font-semibold text-[9.5px] lg:text-[11px] lowercase flex items-center gap-1 active:scale-95 transition-transform whitespace-nowrap"
-              >
-                <Dices className="w-3 h-3 shrink-0" />
-                <span className="xl:hidden">random</span>
-                <span className="hidden xl:inline">random pattern</span>
-              </button>
+              {/* Pattern & Randomizer Strip (Browser Header; on Android moved below XY Pad) */}
+              {!isAndroidApp && (
+                <div className="flex items-center gap-1 lg:gap-1.5 te-well px-1.5 lg:px-2.5 py-0.5 lg:py-1 rounded-lg shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleRandomPattern()}
+                    className="px-2 lg:px-2.5 py-1 rounded bg-[#ff5500] hover:bg-[#ff661a] text-white font-semibold text-[9.5px] lg:text-[11px] lowercase flex items-center gap-1 active:scale-95 transition-transform whitespace-nowrap"
+                  >
+                    <Dices className="w-3 h-3 shrink-0" />
+                    <span className="xl:hidden">random</span>
+                    <span className="hidden xl:inline">random pattern</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setOverlay('styles')}
-                className="te-key px-1.5 lg:px-2.5 py-1 rounded text-[9px] lg:text-[10.5px] font-mono-tech text-sky-100 hover:text-white whitespace-nowrap max-w-[92px] lg:max-w-[140px] truncate"
-              >
-                {activeStyleLabel}
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverlay('styles')}
+                    className="te-key px-1.5 lg:px-2.5 py-1 rounded text-[9px] lg:text-[10.5px] font-mono-tech text-sky-100 hover:text-white whitespace-nowrap max-w-[92px] lg:max-w-[140px] truncate"
+                  >
+                    {activeStyleLabel}
+                  </button>
 
-              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0a111c] border border-sky-200/15">
-                <span className="text-[8.5px] lg:text-[10px] font-mono-tech text-sky-200/70">
-                  steps
-                </span>
-                <input
-                  type="range"
-                  aria-label="Loop step count up to 64"
-                  min={1}
-                  max={MAX_STEPS}
-                  value={pattern.stepCount}
-                  onChange={(e) =>
-                    setPattern((p) => updatePatternStepCount(p, Number(e.target.value)))
-                  }
-                  className="w-10 lg:w-16 accent-[#ff5500] cursor-pointer"
-                  style={{ touchAction: 'none' }}
-                />
-                <span className="text-[9.5px] lg:text-[11px] font-mono-tech font-bold text-white w-5 text-right">
-                  {pattern.stepCount}
-                </span>
-              </div>
+                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0a111c] border border-sky-200/15">
+                    <span className="text-[8.5px] lg:text-[10px] font-mono-tech text-sky-200/70">
+                      steps
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="Loop step count up to 64"
+                      min={1}
+                      max={MAX_STEPS}
+                      value={pattern.stepCount}
+                      onChange={(e) =>
+                        setPattern((p) => updatePatternStepCount(p, Number(e.target.value)))
+                      }
+                      className="w-10 lg:w-16 accent-[#ff5500] cursor-pointer"
+                      style={{ touchAction: 'none' }}
+                    />
+                    <span className="text-[9.5px] lg:text-[11px] font-mono-tech font-bold text-white w-5 text-right">
+                      {pattern.stepCount}
+                    </span>
+                  </div>
 
-              <button
-                type="button"
-                onClick={() => setRandomizeSamples((v) => !v)}
-                className={`te-key px-1.5 lg:px-2 py-1 rounded text-[9px] lg:text-[10px] font-mono-tech whitespace-nowrap ${
-                  randomizeSamples ? 'text-sky-300 ring-1 ring-sky-400' : 'text-zinc-400'
-                }`}
-              >
-                rnd kit
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setRandomizeSamples((v) => !v)}
+                    className={`te-key px-1.5 lg:px-2 py-1 rounded text-[9px] lg:text-[10px] font-mono-tech whitespace-nowrap ${
+                      randomizeSamples ? 'text-sky-300 ring-1 ring-sky-400' : 'text-zinc-400'
+                    }`}
+                  >
+                    rnd kit
+                  </button>
+                </div>
+              )}
           </header>
 
           {/* B + C. MAIN WORKSPACE: LEFT (LOOP FX + 6-MODULE RACK + 2x7 PADS) | RIGHT (OLED + TRANSPORT + XY PAD) */}
           <div className="grid grid-cols-12 grid-rows-[minmax(0,1fr)] gap-1 lg:gap-3 flex-1 min-h-0 items-stretch overflow-hidden">
 
-            {/* C. RIGHT ZONE: Live Loop FX + Halved 6-Module Encoder & Effect Rack + 14 Funktionspads (2x7) */}
-            <div className="col-span-9 flex flex-col justify-between gap-0.5 lg:gap-1.5 min-h-0 overflow-hidden">
+            {/* B. LEFT ZONE: Live Loop FX + Halved 6-Module Encoder & Effect Rack + 14 Funktionspads (2x7) */}
+            <div
+              className={`${
+                isAndroidApp ? 'col-span-8' : 'col-span-9'
+              } flex flex-col justify-between gap-0.5 lg:gap-1.5 min-h-0 overflow-hidden`}
+            >
               {/* Live Pattern Loop Performance FX */}
               <LoopFxRack
                 loopFx={loopFx}
@@ -792,7 +832,7 @@ export default function App() {
                 }}
                 onReset={() =>
                   setLoopFx({
-                    reverse: false,
+                    bitcrusher: false,
                     stutter: 'none',
                     speed: 'normal',
                     tapeStop: false,
@@ -1378,8 +1418,12 @@ export default function App() {
               </div>
             </div>
 
-            {/* C. RIGHT ZONE: OLED + Transport + WAV Export + XY Kaoss Pad */}
-            <div className="col-span-3 flex flex-col justify-between gap-0.5 lg:gap-1.5 min-h-0 overflow-hidden">
+            {/* C. RIGHT ZONE: OLED + Transport + WAV Export + XY Kaoss Pad (+ Android Randomizer Strip) */}
+            <div
+              className={`${
+                isAndroidApp ? 'col-span-4' : 'col-span-3'
+              } flex flex-col justify-between gap-0.5 lg:gap-1.5 min-h-0 overflow-hidden`}
+            >
               <OledDisplay
                 pattern={pattern}
                 selectedPart={selectedPart}
@@ -1396,7 +1440,9 @@ export default function App() {
                   type="button"
                   onClick={handleStop}
                   aria-label="Stop"
-                  className="te-key h-[22px] lg:h-8 rounded flex items-center justify-center"
+                  className={`te-key ${
+                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
+                  } rounded flex items-center justify-center`}
                 >
                   <span className="w-2 h-2 lg:w-2.5 lg:h-2.5 bg-zinc-200 rounded-[1px]" />
                 </button>
@@ -1404,7 +1450,9 @@ export default function App() {
                   type="button"
                   onClick={handleTogglePlay}
                   aria-label="Play"
-                  className={`h-[22px] lg:h-8 rounded flex items-center justify-center text-[10px] lg:text-xs font-bold transition-colors ${
+                  className={`${
+                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
+                  } rounded flex items-center justify-center text-[10px] lg:text-xs font-bold transition-colors ${
                     isPlaying
                       ? 'bg-[#ff5500] text-white shadow-[0_0_12px_rgba(255,85,0,0.7)]'
                       : 'te-key text-zinc-100'
@@ -1415,7 +1463,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleTapTempo}
-                  className="te-key h-[22px] lg:h-8 rounded flex items-center justify-center text-[9px] lg:text-[10.5px] font-mono-tech text-zinc-200 leading-none"
+                  className={`te-key ${
+                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
+                  } rounded flex items-center justify-center text-[9px] lg:text-[10.5px] font-mono-tech text-zinc-200 leading-none`}
                 >
                   tap
                 </button>
@@ -1425,7 +1475,9 @@ export default function App() {
                   disabled={exportingWav}
                   aria-label="Export sequence as clean WAV audio"
                   title="Export full sequence as seamlessly cut WAV file"
-                  className={`te-key h-[22px] lg:h-8 rounded flex items-center justify-center gap-0.5 text-[8.5px] lg:text-[10px] font-mono-tech leading-none transition-colors ${
+                  className={`te-key ${
+                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
+                  } rounded flex items-center justify-center gap-0.5 text-[8.5px] lg:text-[10px] font-mono-tech leading-none transition-colors ${
                     exportSuccess
                       ? 'ring-1 ring-emerald-400 text-emerald-300'
                       : exportingWav
@@ -1438,8 +1490,12 @@ export default function App() {
                 </button>
               </div>
 
-              {/* XY Kaoss Pad + 4 Lower-End Mode Buttons */}
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* XY Kaoss Pad (height reduced on Android to host Randomizer thumb bar below) */}
+              <div
+                className={`flex-1 flex flex-col overflow-hidden ${
+                  isAndroidApp ? 'min-h-[46px]' : 'min-h-0'
+                }`}
+              >
                 <XyKaossPad
                   target={xyTarget}
                   xNorm={xyPos.x}
@@ -1452,6 +1508,7 @@ export default function App() {
                 />
               </div>
 
+              {/* 4 XY Mode Buttons (ARP, Scale, M.FX, Hold) */}
               <div className="grid grid-cols-4 gap-1 shrink-0">
                 {[
                   { label: 'arp', active: gateArp, onClick: () => setGateArp((v) => !v) },
@@ -1477,7 +1534,9 @@ export default function App() {
                     key={btn.label}
                     type="button"
                     onClick={btn.onClick}
-                    className={`te-key h-[18px] lg:h-6 rounded text-[8px] lg:text-[9.5px] font-mono-tech ${
+                    className={`te-key ${
+                      isAndroidApp ? 'h-[20px] text-[8.5px]' : 'h-[18px] lg:h-6 text-[8px] lg:text-[9.5px]'
+                    } rounded font-mono-tech ${
                       btn.active ? 'text-[#ff5500] ring-1 ring-[#ff5500]' : 'text-zinc-300'
                     }`}
                   >
@@ -1485,6 +1544,63 @@ export default function App() {
                   </button>
                 ))}
               </div>
+
+              {/* Installed Android App Bottom-Right Randomizer Thumb Strip */}
+              {isAndroidApp && (
+                <div className="te-well rounded-lg p-1 flex flex-col gap-1 shrink-0">
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleRandomPattern()}
+                      className="h-[24px] px-2 rounded bg-[#ff5500] hover:bg-[#ff661a] text-white font-semibold text-[9.5px] lowercase flex items-center justify-center gap-1 active:scale-95 transition-transform whitespace-nowrap"
+                    >
+                      <Dices className="w-3 h-3 shrink-0" />
+                      <span>random</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setOverlay('styles')}
+                      className="te-key h-[24px] px-2 rounded text-[9px] font-mono-tech text-sky-100 hover:text-white whitespace-nowrap truncate"
+                    >
+                      {activeStyleLabel}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <div className="flex-1 flex items-center gap-1 px-1.5 h-[24px] rounded bg-[#0a111c] border border-sky-200/15 min-w-0">
+                      <span className="text-[8.5px] font-mono-tech text-sky-200/75 shrink-0">
+                        steps
+                      </span>
+                      <input
+                        type="range"
+                        aria-label="Loop step count up to 64"
+                        min={1}
+                        max={MAX_STEPS}
+                        value={pattern.stepCount}
+                        onChange={(e) =>
+                          setPattern((p) => updatePatternStepCount(p, Number(e.target.value)))
+                        }
+                        className="flex-1 min-w-0 accent-[#ff5500] cursor-pointer"
+                        style={{ touchAction: 'none' }}
+                      />
+                      <span className="text-[9.5px] font-mono-tech font-bold text-white w-5 text-right shrink-0">
+                        {pattern.stepCount}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setRandomizeSamples((v) => !v)}
+                      className={`te-key h-[24px] px-2 rounded text-[9px] font-mono-tech whitespace-nowrap shrink-0 ${
+                        randomizeSamples ? 'text-sky-300 ring-1 ring-sky-400' : 'text-zinc-400'
+                      }`}
+                    >
+                      rnd kit
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

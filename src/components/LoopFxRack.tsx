@@ -9,7 +9,7 @@ interface LoopFxRackProps {
 }
 
 type PadId =
-  | 'reverse'
+  | 'bitcrusher'
   | 'stut8'
   | 'stut16'
   | 'roll32'
@@ -27,7 +27,7 @@ interface LoopPadDef {
 }
 
 const LOOP_PADS: LoopPadDef[] = [
-  { id: 'reverse', label: 'reverse', sub: 'rev loop', accent: 'orange' },
+  { id: 'bitcrusher', label: 'bitcrusher', sub: 'xy crunch', accent: 'orange', xyLinked: true },
   { id: 'stut8', label: 'stut 1/8', sub: '2-step', accent: 'amber' },
   { id: 'stut16', label: 'stut 1/16', sub: '1-step', accent: 'amber' },
   { id: 'roll32', label: 'roll 1/32', sub: 'drum roll', accent: 'orange' },
@@ -47,8 +47,8 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
 
   const isPadActive = (id: PadId): boolean => {
     switch (id) {
-      case 'reverse':
-        return loopFx.reverse;
+      case 'bitcrusher':
+        return loopFx.bitcrusher;
       case 'stut8':
         return loopFx.stutter === '1/8';
       case 'stut16':
@@ -69,8 +69,8 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
   const setPadState = (id: PadId, active: boolean) => {
     onChange((prev) => {
       switch (id) {
-        case 'reverse':
-          return { ...prev, reverse: active };
+        case 'bitcrusher':
+          return { ...prev, bitcrusher: active };
         case 'stut8': {
           const next: LoopStutterMode = active ? '1/8' : prev.stutter === '1/8' ? 'none' : prev.stutter;
           return { ...prev, stutter: next };
@@ -98,17 +98,17 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
   };
 
   const anyActive =
-    loopFx.reverse ||
+    loopFx.bitcrusher ||
     loopFx.stutter !== 'none' ||
     loopFx.speed !== 'normal' ||
     loopFx.tapeStop ||
     loopFx.flanger ||
     loopFx.reverb;
 
-  const xyModActive = loopFx.flanger || loopFx.reverb;
+  const xyModActive = loopFx.bitcrusher || loopFx.flanger || loopFx.reverb;
 
   const activeTokens: string[] = [];
-  if (loopFx.reverse) activeTokens.push('rev');
+  if (loopFx.bitcrusher) activeTokens.push('bitcrusher');
   if (loopFx.stutter !== 'none') activeTokens.push(loopFx.stutter);
   if (loopFx.speed === 'half') activeTokens.push('1/2×');
   if (loopFx.tapeStop) activeTokens.push('stop');
