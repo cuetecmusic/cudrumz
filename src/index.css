@@ -278,120 +278,7 @@ html, body, #root {
   }
 }
 
-/* Landscape phone: fixed sequencer + flexible encoder */
-@media (orientation: landscape) and (max-height: 900px) {
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-3 {
-    grid-column: 9 / span 4 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    min-height: 0 !important;
-    overflow: hidden !important;
-  }
-
-
-/* Effekt-Rack links: volle verfügbare Höhe */
-.landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
-  grid-column: 1 / span 8 !important;
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) !important;
-  grid-template-rows: minmax(0, 1fr) 108px !important;
-  align-content: stretch !important;
-  align-items: stretch !important;
-  gap: 5px !important;
-  height: 100% !important;
-  min-height: 0 !important;
-  overflow: hidden !important;
-}
-
-/* Sechs Effekt-Module gleichmäßig verteilen */
-.landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) {
-  grid-row: 1 !important;
-  display: grid !important;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
-  grid-template-rows: minmax(0, 1fr) !important;
-  height: 100% !important;
-  min-height: 0 !important;
-  max-height: none !important;
-  padding: 6px !important;
-  gap: 5px !important;
-  overflow: hidden !important;
-}
-
-.landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(1) > div {
-  min-width: 0 !important;
-  min-height: 0 !important;
-  height: 100% !important;
-}
-
-/* Untere Bedienelemente */
-.landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(2) {
-  grid-row: 2 !important;
-  min-height: 0 !important;
-  height: 108px !important;
-}
-
-
-
-  /* Sequencer: compact centered instrument pads + step pads */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) {
-    grid-row: 3 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 4px !important;
-    height: 154px !important;
-    min-height: 154px !important;
-    max-height: 154px !important;
-    overflow: hidden !important;
-  }
-
-  /* Center the eight 48px instrument pads */
-  .cudrumz-track-pads {
-    display: grid !important;
-    grid-template-columns: repeat(8, 48px) !important;
-    grid-auto-rows: 48px !important;
-    gap: 6px !important;
-    width: max-content !important;
-    max-width: 100% !important;
-    height: 48px !important;
-    min-height: 48px !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
-    overflow: visible !important;
-  }
-
-  .cudrumz-track-pad {
-    width: 48px !important;
-    height: 48px !important;
-    min-width: 48px !important;
-    min-height: 48px !important;
-    max-width: 48px !important;
-    max-height: 48px !important;
-    padding: 4px !important;
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    overflow: hidden !important;
-  }
-
-  /* Step pad housing */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > .te-well {
-    height: 102px !important;
-    min-height: 102px !important;
-    max-height: 102px !important;
-    width: 100% !important;
-    padding: 5px !important;
-    margin: 0 !important;
-    overflow: hidden !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) > .te-well > .grid {
-    display: grid !important;
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
-    grid-template-rows: repeat(2, 48px) !important;
+ 48px) !important;
     align-items: center !important;
     justify-items: center !important;
     gap: 4px !important;
@@ -399,101 +286,143 @@ html, body, #root {
     min-height: 100px !important;
   }
 
-  /* Keep the 16 step pads unchanged */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 .te-pad {
-    width: 48px !important;
-    height: 48px !important;
-    min-width: 48px !important;
-    min-height: 48px !important;
-    max-width: 48px !important;
-    max-height: 48px !important;
-    aspect-ratio: 1 / 1 !important;
-    justify-self: center !important;
-    padding: 4px !important;
+}
+/* CUDRUMZ – CLEAN LANDSCAPE LAYOUT */
+@media (orientation: landscape) {
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .landscape-root {
+    display: flex !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    min-height: 0 !important;
+    padding: 5px !important;
+    justify-content: center !important;
+  }
+
+  .landscape-main {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    max-width: 1440px !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    padding: 10px !important;
+    gap: 6px !important;
     overflow: hidden !important;
   }
 
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 .te-pad span:nth-child(2) {
-    width: 10px !important;
-    height: 10px !important;
-    min-width: 10px !important;
-    min-height: 10px !important;
-  }
-}
-
-
-/* Compact landscape LED sequencer */
-@media (orientation: landscape) and (max-height: 900px) {
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-compact-sequencer {
-    width: 100% !important;
-    height: 100% !important;
-    justify-content: center !important;
-    gap: 8px !important;
-    padding: 5px 8px !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-compact-tracks {
-    display: grid !important;
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
-    gap: 5px !important;
-  }
-
-  .cudrumz-compact-tracks button {
-    min-height: 43px !important;
-    height: 43px !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-led-strip {
-    width: 100% !important;
-    padding: 8px !important;
-  }
-
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-led-strip > .grid {
-    display: grid !important;
-    grid-template-columns: repeat(16, minmax(0, 1fr)) !important;
-    grid-template-rows: 1fr !important;
-    gap: 5px !important;
-    height: auto !important;
+  .landscape-desktop {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    height: 0 !important;
     min-height: 0 !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    overflow: hidden !important;
   }
 
-  .cudrumz-led-step {
+  /* Header und Pattern-Leiste */
+  .landscape-desktop > :first-child {
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+    padding-bottom: 3px !important;
+    gap: 8px !important;
+  }
+
+  .landscape-desktop > :first-child > div:last-child {
+    gap: 5px !important;
+    padding: 4px 6px !important;
+  }
+
+  .landscape-desktop > :first-child > div:last-child button {
+    min-height: 26px !important;
+    height: 26px !important;
+    padding: 3px 7px !important;
+    font-size: 9px !important;
+  }
+
+  /* Hauptaufteilung: Rack links 9/12, OLED rechts 3/12 */
+  .landscape-desktop > .grid.grid-cols-12 {
+    display: grid !important;
+    flex: 1 1 0 !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+    overflow: hidden !important;
+  }
+
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-3 {
+    grid-column: 10 / span 3 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-start !important;
     min-width: 0 !important;
-    height: 54px !important;
-    background: #171d29 !important;
-    border: 1px solid rgba(255,255,255,.09) !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    gap: 6px !important;
+    overflow: hidden !important;
   }
 
-  .cudrumz-led-dot {
-    width: 11px !important;
-    height: 11px !important;
-    border-radius: 50% !important;
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
+    grid-column: 1 / span 9 !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) 108px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    gap: 6px !important;
+    overflow: hidden !important;
   }
-}
 
-/* Cudrumz landscape: function pads left, drum sequencer right */
-@media (orientation: landscape) and (max-height: 900px) {
+  /* Sechs Encoder- und Effektbereiche */
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :first-child {
+    grid-row: 1 !important;
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    max-height: none !important;
+    padding: 6px !important;
+    gap: 5px !important;
+    overflow: hidden !important;
+  }
 
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :first-child > div {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    padding-left: 4px !important;
+    padding-right: 4px !important;
+    gap: 4px !important;
+  }
+
+  /* Untere Bedienleiste */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > .cudrumz-bottom-layout {
     grid-row: 2 !important;
     display: grid !important;
-    grid-template-columns: minmax(350px, 0.75fr) minmax(0, 1fr) !important;
-    align-items: stretch !important;
-    gap: 7px !important;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) !important;
     width: 100% !important;
     height: 108px !important;
     min-height: 108px !important;
     max-height: 108px !important;
+    gap: 6px !important;
     overflow: hidden !important;
-    padding: 0 !important;
   }
 
-  /* 14 function pads: exactly two rows of seven */
   .cudrumz-function-pad-grid {
     display: grid !important;
     grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
     grid-template-rows: repeat(2, minmax(0, 1fr)) !important;
-    gap: 5px !important;
+    gap: 4px !important;
     width: 100% !important;
     height: 100% !important;
     min-width: 0 !important;
@@ -516,148 +445,17 @@ html, body, #root {
     overflow: hidden !important;
   }
 
-  /* Drum tracks and 16-step LED sequencer on the right */
+  /* Drum-Pads und Step-Sequencer */
   .cudrumz-bottom-layout > .cudrumz-compact-sequencer {
     display: flex !important;
     flex-direction: column !important;
     justify-content: center !important;
     align-items: stretch !important;
-    gap: 7px !important;
-    width: 100% !important;
-    height: 108px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    padding: 2px 4px !important;
-    overflow: hidden !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-compact-tracks {
-    display: grid !important;
-    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
     gap: 5px !important;
     width: 100% !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-compact-tracks button {
-    width: 100% !important;
-    min-width: 0 !important;
-    height: 43px !important;
-    min-height: 43px !important;
-    padding: 3px 1px !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-strip {
-    width: 100% !important;
-    min-width: 0 !important;
-    padding: 5px !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-strip > .grid {
-    display: grid !important;
-    grid-template-columns: repeat(16, minmax(0, 1fr)) !important;
-    grid-template-rows: 1fr !important;
-    gap: 3px !important;
-    width: 100% !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-step {
-    min-width: 0 !important;
-    height: 48px !important;
-    background: #171d29 !important;
-    border: 1px solid rgba(255,255,255,.09) !important;
-  }
-
-  .cudrumz-bottom-layout .cudrumz-led-dot {
-    width: 10px !important;
-    height: 10px !important;
-    border-radius: 50% !important;
-  }
-
-  /* Override the old mode-bar layout on the new combined panel */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(2).cudrumz-bottom-layout {
-    display: grid !important;
     height: 108px !important;
-    min-height: 108px !important;
-    max-height: 108px !important;
-    grid-template-columns: minmax(350px, 0.75fr) minmax(0, 1fr) !important;
-}
-}
-/* Portrait fallback */
-@media (orientation: portrait) and (max-width: 900px) {
-  .landscape-root {
-    min-height: 100dvh;
-  }
-}
-/* CUDRUMZ – LANDSCAPE LAYOUT FIX */
-@media (orientation: landscape) and (max-height: 900px) {
-
-  /* Linke Seite: Encoder-Rack und Sequenzer */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 {
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: minmax(0, 1fr) 108px !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  /* Encoder-Rack oben */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :first-child {
-    grid-row: 1 !important;
-    display: grid !important;
-    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
     min-width: 0 !important;
     min-height: 0 !important;
-    height: 100% !important;
-    max-height: none !important;
-    overflow: hidden !important;
-    padding: 5px !important;
-    gap: 4px !important;
-  }
-
-  /* Funktionspads und Sequenzer unten */
-  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > .cudrumz-bottom-layout {
-    grid-row: 2 !important;
-    display: grid !important;
-    grid-template-columns: minmax(0, 0.75fr) minmax(0, 1fr) !important;
-    height: 108px !important;
-    min-height: 108px !important;
-    max-height: 108px !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    gap: 6px !important;
-    overflow: hidden !important;
-  }
-
-  /* Funktionspads */
-  .cudrumz-function-pad-grid {
-    display: grid !important;
-    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-    grid-template-rows: repeat(2, minmax(0, 1fr)) !important;
-    gap: 4px !important;
-    min-width: 0 !important;
-    height: 100% !important;
-  }
-
-  .cudrumz-function-pad-grid > * {
-    min-width: 0 !important;
-    min-height: 0 !important;
-    width: 100% !important;
-    height: 100% !important;
-    padding: 2px !important;
-    font-size: 9px !important;
-    line-height: 1.1 !important;
-    overflow: hidden !important;
-  }
-
-  /* Drum-Pads und Step-Sequenzer */
-  .cudrumz-bottom-layout > .cudrumz-compact-sequencer {
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: center !important;
-    gap: 5px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    width: 100% !important;
-    height: 108px !important;
     padding: 2px !important;
     overflow: hidden !important;
   }
@@ -693,5 +491,18 @@ html, body, #root {
   .cudrumz-bottom-layout .cudrumz-led-step {
     min-width: 0 !important;
     height: 48px !important;
+  }
+
+  .cudrumz-bottom-layout .cudrumz-led-dot {
+    width: 10px !important;
+    height: 10px !important;
+    border-radius: 50% !important;
+  }
+}
+
+/* Portrait fallback */
+@media (orientation: portrait) and (max-width: 900px) {
+  .landscape-root {
+    min-height: 100dvh;
   }
 }
