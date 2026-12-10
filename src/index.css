@@ -468,13 +468,13 @@ html, body, #root {
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > .cudrumz-bottom-layout {
     grid-row: 2 !important;
     display: grid !important;
-    grid-template-columns: minmax(230px, 0.38fr) minmax(0, 1fr) !important;
+    grid-template-columns: minmax(350px, 0.75fr) minmax(0, 1fr) !important;
     align-items: stretch !important;
     gap: 7px !important;
     width: 100% !important;
-    height: 154px !important;
-    min-height: 154px !important;
-    max-height: 154px !important;
+    height: 108px !important;
+    min-height: 108px !important;
+    max-height: 108px !important;
     overflow: hidden !important;
     padding: 0 !important;
   }
@@ -515,7 +515,7 @@ html, body, #root {
     align-items: stretch !important;
     gap: 7px !important;
     width: 100% !important;
-    height: 154px !important;
+    height: 108px !important;
     min-width: 0 !important;
     min-height: 0 !important;
     padding: 2px 4px !important;
@@ -567,13 +567,11 @@ html, body, #root {
   /* Override the old mode-bar layout on the new combined panel */
   .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(2).cudrumz-bottom-layout {
     display: grid !important;
-    height: 154px !important;
-    min-height: 154px !important;
-    max-height: 154px !important;
-    grid-template-columns: minmax(230px, 0.38fr) minmax(0, 1fr) !important;
-  }
+    height: 108px !important;
+    min-height: 108px !important;
+    max-height: 108px !important;
+    grid-template-columns: minmax(350px, 0.75fr) minmax(0, 1fr) !important;
 }
-
 /* Portrait fallback */
 @media (orientation: portrait) and (max-width: 900px) {
   .landscape-root {
