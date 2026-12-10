@@ -17,7 +17,8 @@ jobs:
 
       - name: Extract source project
         run: |
-          unzip -q Cudrumz-Pocket-Drum-Machine-v3.zip -d unpacked
+         rm -rf unpacked 
+         unzip -q Cudrumz-Pocket-Drum-Machine-v3.zip -d unpacked
           rsync -a \
             --exclude='.github/' \
             --exclude='.aistudio/' \
