@@ -443,9 +443,10 @@ html, body, #root {
   }
 }
 
+
 /* Compact landscape LED sequencer */
 @media (orientation: landscape) and (max-height: 900px) {
-  .cudrumz-compact-sequencer {
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-compact-sequencer {
     width: 100% !important;
     height: 100% !important;
     justify-content: center !important;
@@ -453,7 +454,7 @@ html, body, #root {
     padding: 5px 8px !important;
   }
 
-  .cudrumz-compact-tracks {
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-compact-tracks {
     display: grid !important;
     grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
     gap: 5px !important;
@@ -464,15 +465,18 @@ html, body, #root {
     height: 43px !important;
   }
 
-  .cudrumz-led-strip {
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-led-strip {
     width: 100% !important;
     padding: 8px !important;
   }
 
-  .cudrumz-led-strip > .grid {
+  .landscape-desktop > .grid.grid-cols-12 > .col-span-9 > :nth-child(3) .cudrumz-led-strip > .grid {
     display: grid !important;
     grid-template-columns: repeat(16, minmax(0, 1fr)) !important;
+    grid-template-rows: 1fr !important;
     gap: 5px !important;
+    height: auto !important;
+    min-height: 0 !important;
   }
 
   .cudrumz-led-step {
