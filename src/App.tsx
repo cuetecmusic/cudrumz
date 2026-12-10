@@ -1812,84 +1812,53 @@ export default function App() {
               </div>
 
               {/* Mode Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPartId((id) => (id + 7) % 8)}
-                    className="te-key h-7 px-2.5 rounded text-[10px] font-mono-tech text-zinc-200"
-                  >
-                    &lt; part
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPartId((id) => (id + 1) % 8)}
-                    className="te-key h-7 px-2.5 rounded text-[10px] font-mono-tech text-zinc-200"
-                  >
-                    part &gt;
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateSelectedPart((p) => ({ ...p, mute: !p.mute }))
-                    }
-                    className={`te-key h-7 px-2.5 rounded text-[10px] font-mono-tech ${
-                      selectedPart.mute ? 'text-rose-400 ring-1 ring-rose-500' : 'text-zinc-300'
-                    }`}
-                  >
-                    mute
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePartErase}
-                    className="te-key h-7 px-2.5 rounded text-[10px] font-mono-tech text-zinc-300 hover:text-rose-300"
-                  >
-                    {shiftHeld ? 'erase all' : 'erase'}
-                  </button>
+              
 
-                  {(
-                    [
-                      { id: 'trigger', label: 'trigger' },
-                      { id: 'sequencer', label: 'sequencer' },
-                      { id: 'keyboard', label: 'keyboard' },
-                      { id: 'chord', label: 'chord' },
-                      { id: 'stepJump', label: 'step jump' },
-                      { id: 'patternSet', label: 'patterns' },
-                    ] as { id: PadMode; label: string }[]
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setPadMode(m.id)}
-                      className={`te-key h-7 px-2.5 rounded text-[10px] font-mono-tech ${
-                        padMode === m.id ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
+{/* Bottom controls: function pads left, sequencer right */}
+<div className="cudrumz-bottom-layout">
+  <div className="cudrumz-function-pad-grid">
+    <button type="button" onClick={() => setSelectedPartId((id) => (id + 7) % 8)} className="te-key">&lt; part</button>
+    <button type="button" onClick={() => setSelectedPartId((id) => (id + 1) % 8)} className="te-key">part &gt;</button>
+    <button type="button" onClick={() => updateSelectedPart((p) => ({ ...p, mute: !p.mute }))} className="te-key">mute</button>
+    <button type="button" onClick={handlePartErase} className="te-key">{shiftHeld ? 'erase all' : 'erase'}</button>
 
-                <div className="flex items-center gap-1.5">
-                  {[0, 1, 2, 3].map((q) => {
-                    const activeQuarter = isPlaying && currentBarQuarter === q;
-                    return (
-                      <div
-                        key={q}
-                        className={`te-key w-6 h-7 rounded flex items-center justify-center text-[10px] font-mono-tech ${
-                          activeQuarter
-                            ? 'text-white ring-1 ring-[#ff5500]'
-                            : q * 4 < pattern.stepCount
-                              ? 'text-zinc-300'
-                              : 'text-zinc-600'
-                        }`}
-                      >
-                        {q + 1}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+    {([
+      { id: 'trigger', label: 'trigger' },
+      { id: 'sequencer', label: 'sequencer' },
+      { id: 'keyboard', label: 'keyboard' },
+      { id: 'chord', label: 'chord' },
+      { id: 'stepJump', label: 'step jump' },
+      { id: 'patternSet', label: 'patterns' },
+    ] as { id: PadMode; label: string }[]).map((m) => (
+      <button
+        key={m.id}
+        type="button"
+        onClick={() => setPadMode(m.id)}
+        className={`te-key ${padMode === m.id ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'}`}
+      >
+        {m.label}
+      </button>
+    ))}
+
+    {[0, 1, 2, 3].map((q) => {
+      const activeQuarter = isPlaying && currentBarQuarter === q;
+      return (
+        <div
+          key={q}
+          className={`te-key cudrumz-quarter-indicator ${
+            activeQuarter
+              ? 'text-white ring-1 ring-[#ff5500]'
+              : q * 4 < pattern.stepCount
+                ? 'text-zinc-300'
+                : 'text-zinc-600'
+          }`}
+        >
+          {q + 1}
+        </div>
+      );
+    })}
+  </div>
+
 
               <StepSequencer
                 compact
@@ -1942,3 +1911,4 @@ export default function App() {
     </div>
   );
 }
+</div>
