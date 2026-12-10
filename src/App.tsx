@@ -559,16 +559,6 @@ export default function App() {
                 <Dices className="w-3 h-3" />
                 <span>rnd</span>
               </button>
-
-              <button
-                type="button"
-                onClick={handleWrite}
-                className={`te-key px-2 py-1 rounded text-[9.5px] font-mono-tech ${
-                  writeNotice ? 'text-emerald-400 ring-1 ring-emerald-400' : 'text-zinc-300'
-                }`}
-              >
-                {writeNotice ? 'ok' : 'save'}
-              </button>
             </div>
           </div>
 
@@ -587,20 +577,7 @@ export default function App() {
 
             <div className="col-span-5 flex flex-col justify-between gap-1">
               <div className="grid grid-cols-4 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setIsRecording((r) => !r)}
-                  aria-label="Record"
-                  className={`te-key h-8 rounded flex items-center justify-center ${
-                    isRecording ? 'ring-1 ring-rose-500' : ''
-                  }`}
-                >
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full ${
-                      isRecording ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]' : 'bg-zinc-300'
-                    }`}
-                  />
-                </button>
+                
                 <button
                   type="button"
                   onClick={handleStop}
@@ -1302,20 +1279,8 @@ export default function App() {
                 customSamples={customSamples}
               />
 
-              <div className="grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsRecording((r) => !r)}
-                  className={`te-key h-10 rounded flex items-center justify-center ${
-                    isRecording ? 'ring-1 ring-rose-500' : ''
-                  }`}
-                >
-                  <span
-                    className={`w-3 h-3 rounded-full ${
-                      isRecording ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]' : 'bg-zinc-300'
-                    }`}
-                  />
-                </button>
+              <div className="grid grid-cols-3 gap-1.5">
+                
                 <button
                   type="button"
                   onClick={handleStop}
@@ -1446,15 +1411,6 @@ export default function App() {
                       }`}
                     >
                       shift
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleWrite}
-                      className={`te-key h-6 rounded text-[9px] font-mono-tech ${
-                        writeNotice ? 'ring-1 ring-emerald-400 text-emerald-400' : 'text-zinc-300'
-                      }`}
-                    >
-                      {writeNotice ? 'saved' : 'save'}
                     </button>
                   </div>
                 </div>
