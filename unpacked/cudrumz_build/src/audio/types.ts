@@ -22,6 +22,7 @@ export interface SampleDef {
 export interface StepCell {
   active: boolean;
   accent: boolean;
+  probability?: number; // 0.25, 0.5, 0.75, or 1 (undefined = 100%)
 }
 
 export interface PartFilter {
@@ -60,7 +61,7 @@ export interface DrumPart {
   steps: StepCell[]; // always length 64, active loop uses pattern.stepCount (1 - 64)
 }
 
-export type InsertFxType = 'delay' | 'reverb' | 'bitcrush' | 'chorus';
+export type InsertFxType = 'delay' | 'reverb' | 'filter' | 'chorus';
 
 export interface EffectsState {
   activeIfx: InsertFxType;
@@ -74,11 +75,6 @@ export interface EffectsState {
     enabled: boolean;
     decay: number; // 0.3 - 3.5 sec
     mix: number; // 0 - 1
-  };
-  bitcrush: {
-    enabled: boolean;
-    amount: number; // 0 - 1
-    drive: number; // 0 - 1
   };
   chorus: {
     enabled: boolean;
@@ -107,19 +103,12 @@ export type RandomStyle =
   | 'euclidean'
   | 'chaos';
 
-export type PadMode =
-  | 'sequencer'
-  | 'trigger'
-  | 'keyboard'
-  | 'chord'
-  | 'stepJump'
-  | 'patternSet';
-
 export interface PatternState {
   id: string;
   name: string;
   bpm: number;
   swing: number; // 0 - 0.55
+  humanize?: number; // 0 - 1 (subtle timing, velocity & micro-pitch feel)
   stepCount: number; // 1 - 64
   parts: DrumPart[];
   effects: EffectsState;
@@ -130,20 +119,27 @@ export type XyPadTarget =
   | 'masterFx'
   | 'partFilter'
   | 'delayFx'
-  | 'loopBitcrusher'
+  | 'loopHpFilter'
+  | 'loopLpFilter'
+  | 'loopDualFilter'
   | 'loopFlanger'
   | 'loopReverb'
   | 'loopFlangerReverb';
 
 export type LoopStutterMode = 'none' | '1/8' | '1/16' | '1/32';
-export type LoopSpeedMode = 'normal' | 'half';
 
 export interface LoopFxState {
-  bitcrusher: boolean;
+  hpFilter: boolean;
+  lpFilter: boolean;
+  hpCutoff: number; // 60 - 6500 Hz
+  lpCutoff: number; // 120 - 16000 Hz
+  filterResonance: number; // 0.7 - 11
   stutter: LoopStutterMode;
-  speed: LoopSpeedMode;
   tapeStop: boolean;
   flanger: boolean;
   reverb: boolean;
 }
+
+export type SkinId = 'classic' | 'cream';
+
 

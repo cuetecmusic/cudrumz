@@ -1,8 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Dices, Download, Upload, X } from 'lucide-react';
+import {
+  Dices,
+  Download,
+  FolderOpen,
+  Palette,
+  Percent,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { audioEngine } from './audio/engine';
 import {
-  createDefaultParts,
   createEmptyInitPattern,
   FACTORY_PRESETS,
   generateRandomPartSteps,
@@ -17,10 +30,10 @@ import {
   FilterType,
   InsertFxType,
   LoopFxState,
-  PadMode,
   PatternState,
   RandomStyle,
   SampleDef,
+  SkinId,
   XyPadTarget,
 } from './audio/types';
 import { FxVisualizer } from './components/FxVisualizer';
@@ -31,9 +44,39 @@ import { StepSequencer } from './components/StepSequencer';
 import { XyKaossPad } from './components/XyKaossPad';
 
 const STORAGE_KEY = 'cudrumz_saved_pattern_v1';
+const USER_PRESETS_KEY = 'cudrumz_user_presets_v1';
+const SKIN_STORAGE_KEY = 'cudrumz_skin_v1';
+const MAX_HISTORY = 30;
+
+const SKIN_OPTIONS: { id: SkinId; label: string; swatches: [string, string, string] }[] = [
+  { id: 'classic', label: 'classic', swatches: ['#2a4a75', '#ff5500', '#38bdf8'] },
+  { id: 'cream', label: 'cream', swatches: ['#f5efe3', '#cbd5e1', '#ff5500'] },
+];
+
+function loadStoredSkin(): SkinId {
+  try {
+    const raw = localStorage.getItem(SKIN_STORAGE_KEY);
+    if (raw === 'classic' || raw === 'cream') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'classic';
+}
 
 function clonePattern(p: PatternState): PatternState {
   return JSON.parse(JSON.stringify(p)) as PatternState;
+}
+
+function loadStoredUserPresets(): PatternState[] {
+  try {
+    const raw = localStorage.getItem(USER_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => normalizePatternSteps(item as PatternState));
+  } catch {
+    return [];
+  }
 }
 
 const SCALE_SEMITONES = [-12, -9, -7, -5, -2, 0, 3, 5, 7, 10, 12, 15];
@@ -89,17 +132,32 @@ export default function App() {
   });
 
   const [selectedPartId, setSelectedPartId] = useState<number>(0);
+  const [skin, setSkin] = useState<SkinId>(() => loadStoredSkin());
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState(-1);
   const [customSamples, setCustomSamples] = useState<SampleDef[]>([]);
-  const [flashingPads, setFlashingPads] = useState<Record<number, number>>({});
-  const [padMode, setPadMode] = useState<PadMode>('sequencer');
-  const [shiftHeld, setShiftHeld] = useState(false);
+  const [userPresets, setUserPresets] = useState<PatternState[]>(() => loadStoredUserPresets());
+
+  const handleCycleSkin = useCallback(() => {
+    setSkin((prev) => {
+      const idx = SKIN_OPTIONS.findIndex((s) => s.id === prev);
+      const next = SKIN_OPTIONS[(idx + 1) % SKIN_OPTIONS.length].id;
+      try {
+        localStorage.setItem(SKIN_STORAGE_KEY, next);
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
 
   // In-chassis picker overlays (prevents mobile Chrome dropdown/selection toolbars)
-  const [overlay, setOverlay] = useState<'none' | 'samples' | 'styles' | 'presets'>('none');
+  const [overlay, setOverlay] = useState<
+    'none' | 'samples' | 'styles' | 'presets' | 'savePreset'
+  >('none');
+  const [presetNameInput, setPresetNameInput] = useState('my groove');
 
-  // Randomizer controls (always 16 steps, swaps samples by default)
+  // Randomizer controls (up to 64 steps, swaps samples by default)
   const [randomStyle, setRandomStyle] = useState<RandomStyle>('smart');
   const [randomizeSamples, setRandomizeSamples] = useState<boolean>(true);
 
@@ -110,19 +168,35 @@ export default function App() {
   const [mfxHold, setMfxHold] = useState(true);
   const [xyPos, setXyPos] = useState<{ x: number; y: number }>({ x: 0.72, y: 0.25 });
 
+  const [probMode, setProbMode] = useState(false);
   const [writeNotice, setWriteNotice] = useState(false);
+  const [presetSaveNotice, setPresetSaveNotice] = useState(false);
   const [exportingWav, setExportingWav] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
   const [loopFx, setLoopFx] = useState<LoopFxState>({
-    bitcrusher: false,
+    hpFilter: false,
+    lpFilter: false,
+    hpCutoff: 480,
+    lpCutoff: 1100,
+    filterResonance: 2.8,
     stutter: 'none',
-    speed: 'normal',
     tapeStop: false,
     flanger: false,
     reverb: false,
   });
   const tapTimesRef = useRef<number[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const historyRef = useRef<{
+    past: PatternState[];
+    future: PatternState[];
+    lastCoalesceAt: number;
+  }>({
+    past: [],
+    future: [],
+    lastCoalesceAt: 0,
+  });
+  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
 
   const patternRef = useRef(pattern);
   const isPlayingRef = useRef(isPlaying);
@@ -147,41 +221,94 @@ export default function App() {
   const xyTarget: XyPadTarget =
     loopFx.flanger && loopFx.reverb
       ? 'loopFlangerReverb'
-      : loopFx.bitcrusher
-        ? 'loopBitcrusher'
-        : loopFx.flanger
-          ? 'loopFlanger'
-          : loopFx.reverb
-            ? 'loopReverb'
-            : touchScale
-              ? 'touchScale'
-              : masterFxMode
-                ? 'masterFx'
-                : pattern.effects.activeIfx === 'delay'
-                  ? 'delayFx'
-                  : 'partFilter';
+      : loopFx.hpFilter && loopFx.lpFilter
+        ? 'loopDualFilter'
+        : loopFx.hpFilter
+          ? 'loopHpFilter'
+          : loopFx.lpFilter
+            ? 'loopLpFilter'
+            : loopFx.flanger
+              ? 'loopFlanger'
+              : loopFx.reverb
+                ? 'loopReverb'
+                : touchScale
+                  ? 'touchScale'
+                  : masterFxMode
+                    ? 'masterFx'
+                    : pattern.effects.activeIfx === 'delay'
+                      ? 'delayFx'
+                      : 'partFilter';
 
-  const flashPad = useCallback((partId: number) => {
-    const stamp = Date.now();
-    setFlashingPads((prev) => ({ ...prev, [partId]: stamp }));
-    window.setTimeout(() => {
-      setFlashingPads((prev) => {
-        if (prev[partId] !== stamp) return prev;
-        const copy = { ...prev };
-        delete copy[partId];
-        return copy;
+  const commitPattern = useCallback(
+    (updater: (prev: PatternState) => PatternState, coalescable = false) => {
+      const prev = patternRef.current;
+      const next = updater(prev);
+      if (next === prev) return;
+
+      const hist = historyRef.current;
+      const now = performance.now();
+      const shouldCoalesce =
+        coalescable && hist.past.length > 0 && now - hist.lastCoalesceAt < 450;
+
+      if (!shouldCoalesce) {
+        hist.past = [...hist.past.slice(-(MAX_HISTORY - 1)), clonePattern(prev)];
+      }
+      hist.future = [];
+      hist.lastCoalesceAt = coalescable ? now : 0;
+
+      patternRef.current = next;
+      setPattern(next);
+      setHistoryMeta({
+        canUndo: hist.past.length > 0,
+        canRedo: false,
       });
-    }, 130);
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    const hist = historyRef.current;
+    if (hist.past.length === 0) return;
+    const previous = hist.past[hist.past.length - 1];
+    hist.past = hist.past.slice(0, -1);
+    hist.future = [...hist.future.slice(-(MAX_HISTORY - 1)), clonePattern(patternRef.current)];
+    hist.lastCoalesceAt = 0;
+
+    patternRef.current = previous;
+    setPattern(previous);
+    setHistoryMeta({
+      canUndo: hist.past.length > 0,
+      canRedo: hist.future.length > 0,
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const hist = historyRef.current;
+    if (hist.future.length === 0) return;
+    const next = hist.future[hist.future.length - 1];
+    hist.future = hist.future.slice(0, -1);
+    hist.past = [...hist.past.slice(-(MAX_HISTORY - 1)), clonePattern(patternRef.current)];
+    hist.lastCoalesceAt = 0;
+
+    patternRef.current = next;
+    setPattern(next);
+    setHistoryMeta({
+      canUndo: hist.past.length > 0,
+      canRedo: hist.future.length > 0,
+    });
   }, []);
 
   const updateSelectedPart = useCallback(
-    (updater: (part: DrumPart) => DrumPart) => {
-      setPattern((prev) => ({
-        ...prev,
-        parts: prev.parts.map((p) => (p.id === selectedPartId ? updater(p) : p)),
-      }));
+    (updater: (part: DrumPart) => DrumPart, coalescable = false) => {
+      commitPattern(
+        (prev) => ({
+          ...prev,
+          parts: prev.parts.map((p) => (p.id === selectedPartId ? updater(p) : p)),
+        }),
+        coalescable
+      );
     },
-    [selectedPartId]
+    [commitPattern, selectedPartId]
   );
 
   const handleTogglePlay = useCallback(async () => {
@@ -203,40 +330,29 @@ export default function App() {
     setCurrentStep(-1);
   }, []);
 
-  const handleTriggerPart = useCallback(
-    async (partId: number, pitchOffset = 0, chord = false) => {
-      await audioEngine.ensureInitialized(patternRef.current.effects);
-      const part = patternRef.current.parts[partId];
-      if (!part) return;
-
-      if (chord) {
-        audioEngine.triggerPart(part, undefined, true, pitchOffset);
-        audioEngine.triggerPart(part, undefined, false, pitchOffset + 3);
-        audioEngine.triggerPart(part, undefined, false, pitchOffset + 7);
-      } else {
-        audioEngine.triggerPart(part, undefined, true, pitchOffset);
-      }
-      flashPad(partId);
-    },
-    [flashPad]
-  );
+  const handleTriggerPart = useCallback(async (partId: number, pitchOffset = 0) => {
+    await audioEngine.ensureInitialized(patternRef.current.effects);
+    const part = patternRef.current.parts[partId];
+    if (!part) return;
+    audioEngine.triggerPart(part, undefined, true, pitchOffset);
+  }, []);
 
   const handleRandomPattern = useCallback(
     async (overrideStyle?: RandomStyle) => {
       await audioEngine.ensureInitialized(patternRef.current.effects);
-      setPattern((prev) =>
+      commitPattern((prev) =>
         generateRandomPattern(prev, {
           style: overrideStyle ?? randomStyle,
           randomizeSamples,
         })
       );
     },
-    [randomStyle, randomizeSamples]
+    [commitPattern, randomStyle, randomizeSamples]
   );
 
   const handleRandomPart = useCallback(async () => {
     await audioEngine.ensureInitialized(patternRef.current.effects);
-    setPattern((prev) => ({
+    commitPattern((prev) => ({
       ...prev,
       parts: prev.parts.map((p) =>
         p.id === selectedPartId
@@ -244,25 +360,14 @@ export default function App() {
           : p
       ),
     }));
-  }, [selectedPartId]);
+  }, [commitPattern, selectedPartId]);
 
-  const handlePartErase = () => {
-    if (shiftHeld) {
-      setPattern((prev) => ({
-        ...prev,
-        name: 'init pattern',
-        parts: createDefaultParts().map((def, i) => ({
-          ...prev.parts[i],
-          steps: def.steps,
-        })),
-      }));
-    } else {
-      updateSelectedPart((p) => ({
-        ...p,
-        steps: p.steps.map(() => ({ active: false, accent: false })),
-      }));
-    }
-  };
+  const handleClearPart = useCallback(() => {
+    updateSelectedPart((p) => ({
+      ...p,
+      steps: p.steps.map(() => ({ active: false, accent: false })),
+    }));
+  }, [updateSelectedPart]);
 
   const handleTapTempo = () => {
     const now = performance.now();
@@ -274,18 +379,63 @@ export default function App() {
       for (let i = 1; i < recent.length; i++) sum += recent[i] - recent[i - 1];
       const avgMs = sum / (recent.length - 1);
       const bpm = Math.max(60, Math.min(200, Math.round(60000 / avgMs)));
-      setPattern((prev) => ({ ...prev, bpm }));
+      commitPattern((prev) => ({ ...prev, bpm }), true);
     }
   };
 
   const handleWrite = () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(pattern));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(patternRef.current));
       setWriteNotice(true);
       window.setTimeout(() => setWriteNotice(false), 1200);
     } catch {
       // ignore
     }
+  };
+
+  const persistUserPresets = (list: PatternState[]) => {
+    setUserPresets(list);
+    try {
+      localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(list));
+    } catch {
+      // ignore storage quota errors cleanly
+    }
+  };
+
+  const handleOpenSavePreset = () => {
+    const curName = patternRef.current.name;
+    setPresetNameInput(curName === 'init pattern' ? 'my groove' : curName);
+    setOverlay('savePreset');
+  };
+
+  const handleSaveUserPreset = (overwriteId?: string) => {
+    const cleanName = (presetNameInput.trim() || patternRef.current.name || 'user preset').slice(0, 26);
+    const id = overwriteId ?? `user-${Date.now()}`;
+    const snapshot: PatternState = {
+      ...clonePattern(patternRef.current),
+      id,
+      name: cleanName,
+    };
+
+    const nextList = overwriteId
+      ? userPresets.map((p) => (p.id === overwriteId ? snapshot : p))
+      : [snapshot, ...userPresets].slice(0, 24);
+
+    persistUserPresets(nextList);
+    patternRef.current = snapshot;
+    setPattern(snapshot);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // ignore
+    }
+    setOverlay('none');
+    setPresetSaveNotice(true);
+    window.setTimeout(() => setPresetSaveNotice(false), 1300);
+  };
+
+  const handleDeleteUserPreset = (id: string) => {
+    persistUserPresets(userPresets.filter((p) => p.id !== id));
   };
 
   const handleExportWav = async () => {
@@ -348,8 +498,24 @@ export default function App() {
   const handleXyChange = useCallback(
     async (x: number, y: number, isDown = false) => {
       setXyPos({ x, y });
-      if (loopFxRef.current.bitcrusher || loopFxRef.current.flanger || loopFxRef.current.reverb) {
+      if (
+        loopFxRef.current.hpFilter ||
+        loopFxRef.current.lpFilter ||
+        loopFxRef.current.flanger ||
+        loopFxRef.current.reverb
+      ) {
         audioEngine.setLoopFxXy(x, y);
+        if (loopFxRef.current.hpFilter || loopFxRef.current.lpFilter) {
+          const hpCut = Math.round(60 * Math.pow(6500 / 60, x));
+          const lpCut = Math.round(120 * Math.pow(16000 / 120, x));
+          const res = Number((0.7 + y * 9.5).toFixed(1));
+          setLoopFx((prev) => ({
+            ...prev,
+            hpCutoff: prev.hpFilter ? hpCut : prev.hpCutoff,
+            lpCutoff: prev.lpFilter ? lpCut : prev.lpCutoff,
+            filterResonance: res,
+          }));
+        }
         void audioEngine.ensureInitialized(patternRef.current.effects);
         return;
       }
@@ -359,43 +525,55 @@ export default function App() {
         const noteIdx = Math.min(SCALE_SEMITONES.length - 1, Math.floor(x * SCALE_SEMITONES.length));
         const semi = SCALE_SEMITONES[noteIdx];
         const cutoff = 180 * Math.pow(16000 / 180, y);
-        updateSelectedPart((p) => ({
-          ...p,
-          filter: { ...p.filter, cutoff },
-        }));
+        updateSelectedPart(
+          (p) => ({
+            ...p,
+            filter: { ...p.filter, cutoff },
+          }),
+          true
+        );
         if (isDown) {
           audioEngine.triggerPart(patternRef.current.parts[selectedPartId], undefined, true, semi);
         }
       } else if (masterFxMode) {
         const cutoff = 90 * Math.pow(18000 / 90, x);
         const resonance = 0.6 + y * 13;
-        setPattern((prev) => ({
-          ...prev,
-          effects: {
-            ...prev.effects,
-            masterFilter: { ...prev.effects.masterFilter, cutoff, resonance },
-          },
-        }));
+        commitPattern(
+          (prev) => ({
+            ...prev,
+            effects: {
+              ...prev.effects,
+              masterFilter: { ...prev.effects.masterFilter, cutoff, resonance },
+            },
+          }),
+          true
+        );
       } else if (patternRef.current.effects.activeIfx === 'delay') {
         const time = 0.06 + x * 0.54;
         const feedback = y * 0.82;
-        setPattern((prev) => ({
-          ...prev,
-          effects: {
-            ...prev.effects,
-            delay: { ...prev.effects.delay, enabled: true, time, feedback },
-          },
-        }));
+        commitPattern(
+          (prev) => ({
+            ...prev,
+            effects: {
+              ...prev.effects,
+              delay: { ...prev.effects.delay, enabled: true, time, feedback },
+            },
+          }),
+          true
+        );
       } else {
         const cutoff = 90 * Math.pow(18000 / 90, x);
         const resonance = 0.6 + y * 15;
-        updateSelectedPart((p) => ({
-          ...p,
-          filter: { ...p.filter, cutoff, resonance },
-        }));
+        updateSelectedPart(
+          (p) => ({
+            ...p,
+            filter: { ...p.filter, cutoff, resonance },
+          }),
+          true
+        );
       }
     },
-    [touchScale, masterFxMode, selectedPartId, updateSelectedPart]
+    [commitPattern, touchScale, masterFxMode, selectedPartId, updateSelectedPart]
   );
 
   const handleArpTick = useCallback(
@@ -417,22 +595,23 @@ export default function App() {
   };
 
   const cyclePreset = (dir: -1 | 1) => {
-    const idx = FACTORY_PRESETS.findIndex((p) => p.id === pattern.id);
+    const combinedPresets = [...userPresets, ...FACTORY_PRESETS];
+    const idx = combinedPresets.findIndex((p) => p.id === pattern.id);
     const cur = idx === -1 ? 0 : idx;
-    const next = (cur + dir + FACTORY_PRESETS.length) % FACTORY_PRESETS.length;
-    setPattern(clonePattern(FACTORY_PRESETS[next]));
+    const next = (cur + dir + combinedPresets.length) % combinedPresets.length;
+    commitPattern(() => clonePattern(combinedPresets[next]));
   };
 
-  const ifxTypes: InsertFxType[] = ['delay', 'reverb', 'bitcrush', 'chorus'];
+  const ifxTypes: InsertFxType[] = ['delay', 'reverb', 'filter', 'chorus'];
   const activeIfx = pattern.effects.activeIfx;
 
-  const ifxMixValue =
+  const ifxPrimaryValue =
     activeIfx === 'delay'
       ? pattern.effects.delay.mix
       : activeIfx === 'reverb'
         ? pattern.effects.reverb.mix
-        : activeIfx === 'bitcrush'
-          ? pattern.effects.bitcrush.amount
+        : activeIfx === 'filter'
+          ? pattern.effects.masterFilter.cutoff
           : pattern.effects.chorus.mix;
 
   const ifxEditValue =
@@ -440,45 +619,48 @@ export default function App() {
       ? pattern.effects.delay.time
       : activeIfx === 'reverb'
         ? pattern.effects.reverb.decay
-        : activeIfx === 'bitcrush'
-          ? pattern.effects.bitcrush.drive
+        : activeIfx === 'filter'
+          ? pattern.effects.masterFilter.resonance
           : pattern.effects.chorus.rate;
 
-  const setIfxMix = (v: number) => {
-    setPattern((prev) => {
+  const setIfxPrimary = (v: number) => {
+    commitPattern((prev) => {
       const fx = { ...prev.effects };
-      if (activeIfx === 'delay') fx.delay = { ...fx.delay, enabled: true, mix: v };
-      else if (activeIfx === 'reverb') fx.reverb = { ...fx.reverb, enabled: true, mix: v };
-      else if (activeIfx === 'bitcrush') fx.bitcrush = { ...fx.bitcrush, enabled: v > 0.02, amount: v };
-      else fx.chorus = { ...fx.chorus, enabled: v > 0.02, mix: v };
+      if (activeIfx === 'delay') fx.delay = { ...fx.delay, enabled: v > 0.005, mix: v };
+      else if (activeIfx === 'reverb') fx.reverb = { ...fx.reverb, enabled: v > 0.005, mix: v };
+      else if (activeIfx === 'filter')
+        fx.masterFilter = { ...fx.masterFilter, cutoff: v };
+      else fx.chorus = { ...fx.chorus, enabled: v > 0.005, mix: v };
       return { ...prev, effects: fx };
-    });
+    }, true);
   };
 
   const setIfxEdit = (v: number) => {
-    setPattern((prev) => {
+    commitPattern((prev) => {
       const fx = { ...prev.effects };
       if (activeIfx === 'delay') fx.delay = { ...fx.delay, time: v };
       else if (activeIfx === 'reverb') fx.reverb = { ...fx.reverb, decay: v };
-      else if (activeIfx === 'bitcrush') fx.bitcrush = { ...fx.bitcrush, drive: v };
+      else if (activeIfx === 'filter')
+        fx.masterFilter = { ...fx.masterFilter, resonance: v };
       else fx.chorus = { ...fx.chorus, rate: v };
       return { ...prev, effects: fx };
-    });
+    }, true);
   };
 
   const handleToggleStep = (partId: number, stepIndex: number, accentMode?: boolean) => {
-    setPattern((prev) => ({
+    commitPattern((prev) => ({
       ...prev,
       parts: prev.parts.map((p) => {
         if (p.id !== partId) return p;
         const nextSteps = [...p.steps];
         const cur = nextSteps[stepIndex];
         if (accentMode) {
-          nextSteps[stepIndex] = { active: true, accent: !cur.accent };
+          nextSteps[stepIndex] = { ...cur, active: true, accent: !cur.accent };
         } else {
           nextSteps[stepIndex] = {
             active: !cur.active,
             accent: cur.active ? false : cur.accent,
+            ...(cur.active ? {} : cur.probability !== undefined ? { probability: cur.probability } : {}),
           };
         }
         return { ...p, steps: nextSteps };
@@ -486,8 +668,38 @@ export default function App() {
     }));
   };
 
+  const handleCycleStepProbability = (partId: number, stepIndex: number) => {
+    commitPattern((prev) => ({
+      ...prev,
+      parts: prev.parts.map((p) => {
+        if (p.id !== partId) return p;
+        const nextSteps = [...p.steps];
+        const cur = nextSteps[stepIndex];
+        const curProb = cur.probability ?? 1;
+        let nextProb: number | undefined;
+        if (!cur.active) {
+          nextProb = 0.75;
+        } else if (curProb >= 0.99) {
+          nextProb = 0.75;
+        } else if (curProb >= 0.74) {
+          nextProb = 0.5;
+        } else if (curProb >= 0.49) {
+          nextProb = 0.25;
+        } else {
+          nextProb = undefined;
+        }
+        nextSteps[stepIndex] = {
+          active: true,
+          accent: cur.accent,
+          ...(nextProb !== undefined ? { probability: nextProb } : {}),
+        };
+        return { ...p, steps: nextSteps };
+      }),
+    }));
+  };
+
   const handleToggleMutePart = (partId: number) => {
-    setPattern((prev) => ({
+    commitPattern((prev) => ({
       ...prev,
       parts: prev.parts.map((p) => (p.id === partId ? { ...p, mute: !p.mute } : p)),
     }));
@@ -498,7 +710,14 @@ export default function App() {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
 
-      if (e.code === 'Space') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if (e.code === 'Space') {
         e.preventDefault();
         handleTogglePlay();
       } else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
@@ -512,15 +731,18 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleTogglePlay, handleRandomPattern, handleTriggerPart]);
+  }, [handleTogglePlay, handleRandomPattern, handleTriggerPart, handleUndo, handleRedo]);
 
   const activeStyleLabel =
     RANDOM_STYLE_OPTIONS.find((o) => o.id === randomStyle)?.label ?? 'smart mix';
+  const isLightSkin = skin === 'cream';
+  const activeSkinMeta = SKIN_OPTIONS.find((s) => s.id === skin) ?? SKIN_OPTIONS[0];
 
   return (
     <div
+      data-skin={skin}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed inset-0 bg-[#0b121d] text-zinc-100 flex items-center justify-center overflow-hidden select-none"
+      className="fixed inset-0 te-stage-bg cu-text-primary flex items-center justify-center overflow-hidden select-none"
     >
       <div className={`cudrumz-stage${isAndroidApp ? ' is-android-app' : ''}`}>
         <input
@@ -531,34 +753,39 @@ export default function App() {
           className="hidden"
         />
 
-        {/* CUDRUMZ BRUSHED METALLIC BLUE HARDWARE UNIT (WIDESCREEN ONLY) */}
+        {/* CUDRUMZ HARDWARE GROOVEBOX UNIT (WIDESCREEN ONLY) */}
         <main
           onContextMenu={(e) => e.preventDefault()}
-          className="relative w-full max-w-[1280px] h-full lg:max-h-[780px] te-chassis rounded-xl lg:rounded-2xl p-1 lg:p-3.5 flex flex-col justify-between gap-1 lg:gap-2.5 overflow-hidden select-none"
+          className="cudrumz-deck relative w-full max-w-[1280px] h-full lg:max-h-[780px] te-chassis flex flex-col justify-between overflow-hidden select-none"
         >
+
           {/* Subtle Machined Corner Chassis Screws */}
-          <span aria-hidden="true" className="hidden lg:block te-screw absolute top-2 left-2 w-2 h-2 rounded-full pointer-events-none opacity-80" />
-          <span aria-hidden="true" className="hidden lg:block te-screw absolute top-2 right-2 w-2 h-2 rounded-full pointer-events-none opacity-80" />
-          <span aria-hidden="true" className="hidden lg:block te-screw absolute bottom-2 left-2 w-2 h-2 rounded-full pointer-events-none opacity-80" />
-          <span aria-hidden="true" className="hidden lg:block te-screw absolute bottom-2 right-2 w-2 h-2 rounded-full pointer-events-none opacity-80" />
+          <span aria-hidden="true" className="hidden sm:block te-screw absolute top-2 left-2 w-2 h-2 rounded-full pointer-events-none opacity-85 z-20" />
+          <span aria-hidden="true" className="hidden sm:block te-screw absolute top-2 right-2 w-2 h-2 rounded-full pointer-events-none opacity-85 z-20" />
+          <span aria-hidden="true" className="hidden sm:block te-screw absolute bottom-2 left-2 w-2 h-2 rounded-full pointer-events-none opacity-85 z-20" />
+          <span aria-hidden="true" className="hidden sm:block te-screw absolute bottom-2 right-2 w-2 h-2 rounded-full pointer-events-none opacity-85 z-20" />
 
           {/* IN-CHASSIS PICKER OVERLAY */}
           {overlay !== 'none' && (
-            <div className="absolute inset-0 z-30 bg-[#09101a]/95 backdrop-blur-sm p-2.5 sm:p-4 flex flex-col justify-between gap-2.5">
-              <div className="flex items-center justify-between border-b border-sky-200/15 pb-1.5 shrink-0">
-                <span className="text-xs font-mono-tech uppercase tracking-wider text-sky-100">
+            <div className="absolute inset-0 z-30 te-overlay-scrim backdrop-blur-sm p-2.5 sm:p-4 flex flex-col justify-between gap-2.5">
+              <div className="flex items-center justify-between border-b cu-divider-b pb-1.5 shrink-0">
+                <span className="text-xs font-mono-tech uppercase tracking-wider cu-text-primary font-semibold">
                   {overlay === 'styles'
                     ? 'select random style'
                     : overlay === 'presets'
-                      ? `preset bank (${FACTORY_PRESETS.length})`
-                      : `part ${selectedPart.id + 1} · sample bank (${allSamples.length})`}
+                      ? `preset bank (${userPresets.length + FACTORY_PRESETS.length})`
+                      : overlay === 'savePreset'
+                        ? 'save current preset'
+                        : `part ${selectedPart.id + 1} · sample bank (${allSamples.length})`}
                 </span>
                 <div className="flex items-center gap-2">
                   {overlay === 'samples' && (
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="te-key px-2.5 py-1 rounded text-[10px] font-mono-tech text-sky-300 flex items-center gap-1"
+                      className={`te-key px-2.5 py-1 rounded text-[10px] font-mono-tech flex items-center gap-1 ${
+                        isLightSkin ? 'text-sky-700 font-semibold' : 'text-sky-300'
+                      }`}
                     >
                       <Upload className="w-3 h-3" />
                       <span>load audio</span>
@@ -568,7 +795,7 @@ export default function App() {
                     type="button"
                     onClick={() => setOverlay('none')}
                     aria-label="Close"
-                    className="te-key w-7 h-7 rounded flex items-center justify-center text-zinc-300 hover:text-white"
+                    className="te-key w-7 h-7 rounded flex items-center justify-center cu-text-primary"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -588,8 +815,8 @@ export default function App() {
                       }}
                       className={`te-key h-10 rounded-lg px-2.5 text-[11px] font-mono-tech flex items-center justify-between transition-colors ${
                         randomStyle === opt.id
-                          ? 'ring-1 ring-[#ff5500] text-white bg-[#2c2522]'
-                          : 'text-zinc-200 hover:text-white'
+                          ? 'ring-1 ring-[#ff5500] cu-text-primary font-semibold'
+                          : 'cu-text-primary'
                       }`}
                     >
                       <span className="truncate">{opt.label}</span>
@@ -599,33 +826,144 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-              ) : overlay === 'presets' ? (
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 sm:gap-2 my-auto overflow-y-auto">
-                  {FACTORY_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        setPattern(clonePattern(preset));
-                        setOverlay('none');
+              ) : overlay === 'savePreset' ? (
+                <div className="flex flex-col gap-3 flex-1 overflow-y-auto py-1">
+                  <div className="flex items-center gap-2 te-well rounded-lg p-2">
+                    <input
+                      type="text"
+                      value={presetNameInput}
+                      maxLength={26}
+                      onChange={(e) => setPresetNameInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveUserPreset();
                       }}
-                      className={`te-key h-11 rounded-lg px-2.5 text-left flex flex-col justify-center transition-colors ${
-                        pattern.id === preset.id
-                          ? 'ring-1 ring-sky-400 bg-[#1d2e47] text-white'
-                          : 'text-zinc-200 hover:text-white'
-                      }`}
+                      placeholder="preset name..."
+                      className="flex-1 min-w-0 te-input-field border rounded px-2.5 py-1.5 text-xs font-mono-tech focus:outline-none focus:ring-1 focus:ring-[#ff5500]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveUserPreset()}
+                      className="px-3 py-1.5 rounded bg-[#ff5500] hover:bg-[#ff661a] text-white font-mono-tech text-xs font-semibold shrink-0"
                     >
-                      <div className="flex items-center justify-between gap-1 w-full">
-                        <span className="text-[10.5px] font-medium truncate">{preset.name}</span>
-                        {pattern.id === preset.id && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
-                        )}
-                      </div>
-                      <span className="text-[8.5px] font-mono-tech text-sky-200/70">
-                        {preset.bpm} bpm · {preset.stepCount} st
-                      </span>
+                      save new
                     </button>
-                  ))}
+                  </div>
+
+                  {userPresets.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10px] font-mono-tech uppercase tracking-wider cu-text-muted">
+                        overwrite existing user preset
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {userPresets.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleSaveUserPreset(preset.id)}
+                            className="te-key h-10 rounded-lg px-2.5 text-left flex flex-col justify-center hover:ring-1 hover:ring-amber-400"
+                          >
+                            <span className="text-[10.5px] font-medium cu-text-primary truncate">
+                              {preset.name}
+                            </span>
+                            <span
+                              className={`text-[8.5px] font-mono-tech ${
+                                isLightSkin ? 'text-amber-700' : 'text-amber-300/80'
+                              }`}
+                            >
+                              overwrite · {preset.bpm} bpm
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : overlay === 'presets' ? (
+                <div className="flex flex-col gap-2.5 overflow-y-auto flex-1 pr-1">
+                  {userPresets.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                      <span
+                        className={`text-[9.5px] font-mono-tech uppercase tracking-wider ${
+                          isLightSkin ? 'text-emerald-700 font-semibold' : 'text-emerald-300/80'
+                        }`}
+                      >
+                        user presets ({userPresets.length})
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {userPresets.map((preset) => (
+                          <div
+                            key={preset.id}
+                            className={`te-key h-11 rounded-lg px-2 flex items-center justify-between gap-1 ${
+                              pattern.id === preset.id
+                                ? 'ring-1 ring-emerald-500 cu-text-primary font-semibold'
+                                : 'cu-text-primary'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                commitPattern(() => clonePattern(preset));
+                                setOverlay('none');
+                              }}
+                              className="flex-1 min-w-0 text-left flex flex-col justify-center h-full"
+                            >
+                              <span className="text-[10.5px] font-medium truncate">
+                                {preset.name}
+                              </span>
+                              <span
+                                className={`text-[8.5px] font-mono-tech ${
+                                  isLightSkin ? 'text-emerald-700' : 'text-emerald-300/75'
+                                }`}
+                              >
+                                {preset.bpm} bpm · {preset.stepCount} st
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUserPreset(preset.id)}
+                              aria-label={`Delete ${preset.name}`}
+                              className="p-1 cu-text-subtle hover:text-rose-500 shrink-0"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[9.5px] font-mono-tech uppercase tracking-wider cu-text-muted">
+                      factory presets ({FACTORY_PRESETS.length})
+                    </span>
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                      {FACTORY_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            commitPattern(() => clonePattern(preset));
+                            setOverlay('none');
+                          }}
+                          className={`te-key h-11 rounded-lg px-2.5 text-left flex flex-col justify-center transition-colors ${
+                            pattern.id === preset.id
+                              ? 'ring-1 ring-sky-500 cu-text-primary font-semibold'
+                              : 'cu-text-primary'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 w-full">
+                            <span className="text-[10.5px] font-medium truncate">{preset.name}</span>
+                            {pattern.id === preset.id && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                            )}
+                          </div>
+                          <span className="text-[8.5px] font-mono-tech cu-text-muted">
+                            {preset.bpm} bpm · {preset.stepCount} st
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-1.5 overflow-y-auto pr-1 flex-1 content-start">
@@ -642,12 +980,12 @@ export default function App() {
                       }}
                       className={`te-key rounded-md px-2 py-1.5 text-left flex flex-col justify-between transition-colors ${
                         selectedPart.sampleId === s.id
-                          ? 'ring-1 ring-[#ff5500] bg-[#2a2320]'
-                          : 'hover:bg-[#243143]'
+                          ? 'ring-1 ring-[#ff5500] font-semibold'
+                          : 'hover:brightness-105'
                       }`}
                     >
-                      <span className="text-[10.5px] font-medium text-white truncate">{s.name}</span>
-                      <span className="text-[8.5px] font-mono-tech text-sky-200/70">
+                      <span className="text-[10.5px] font-medium cu-text-primary truncate">{s.name}</span>
+                      <span className="text-[8.5px] font-mono-tech cu-text-muted">
                         {s.category} · {s.kit}
                       </span>
                     </button>
@@ -660,27 +998,29 @@ export default function App() {
           {/* ================================================================= */}
           {/* WIDESCREEN HARDWARE GROOVEBOX (ALWAYS ACTIVE)                     */}
           {/* ================================================================= */}
-          <div className="flex flex-col justify-between gap-1 lg:gap-2 h-full min-h-0 overflow-hidden">
-            {/* A. TOP HEADER & PATTERN BAR */}
-            <header className="flex items-center justify-between gap-1.5 lg:gap-3 border-b border-sky-200/15 pb-0.5 lg:pb-1.5 shrink-0">
-              <div className="flex items-center gap-2 lg:gap-4 shrink-0">
+          <div className="relative z-10 cudrumz-deck-inner flex flex-col justify-between h-full min-h-0 overflow-hidden">
+            {/* A. TOP HEADER, SKIN SWITCHER & PATTERN BAR */}
+            <header className="flex items-center justify-between gap-1.5 lg:gap-2.5 border-b cu-divider-b pb-0.5 lg:pb-1.5 shrink-0">
+              <div className="flex items-center gap-2 lg:gap-3.5 shrink-0">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span
                     className={`w-2 h-2 rounded-full ${
                       isPlaying
                         ? 'bg-[#ff5500] shadow-[0_0_8px_#ff5500]'
-                        : 'bg-sky-300/40'
+                        : isLightSkin
+                          ? 'bg-slate-400'
+                          : 'bg-sky-300/40'
                     }`}
                   />
-                  <h1 className="text-sm lg:text-lg font-bold tracking-tight text-white lowercase">
+                  <h1 className="text-sm lg:text-lg font-bold tracking-tight cu-text-primary lowercase">
                     cudrumz
                   </h1>
                 </div>
 
                 <div
                   className={`flex items-center ${
-                    isAndroidApp ? 'gap-3 pl-3' : 'gap-2 lg:gap-3 pl-2 lg:pl-3'
-                  } border-l border-sky-200/15 shrink-0`}
+                    isAndroidApp ? 'gap-2.5 pl-2.5' : 'gap-1.5 lg:gap-3 pl-1.5 lg:pl-3'
+                  } border-l cu-divider-l shrink-0`}
                 >
                   <RotaryKnob
                     label="vol"
@@ -693,10 +1033,13 @@ export default function App() {
                     inline
                     formatValue={(v) => `${Math.round(v * 100)}`}
                     onChange={(v) =>
-                      setPattern((p) => ({
-                        ...p,
-                        effects: { ...p.effects, masterVolume: v },
-                      }))
+                      commitPattern(
+                        (p) => ({
+                          ...p,
+                          effects: { ...p.effects, masterVolume: v },
+                        }),
+                        true
+                      )
                     }
                   />
                   <RotaryKnob
@@ -709,7 +1052,19 @@ export default function App() {
                     color="blue"
                     inline
                     formatValue={(v) => `${Math.round(v * 100)}%`}
-                    onChange={(v) => setPattern((p) => ({ ...p, swing: v }))}
+                    onChange={(v) => commitPattern((p) => ({ ...p, swing: v }), true)}
+                  />
+                  <RotaryKnob
+                    label="hum"
+                    value={pattern.humanize ?? 0}
+                    min={0}
+                    max={1}
+                    defaultValue={0}
+                    size="xxs"
+                    color="mint"
+                    inline
+                    formatValue={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(v) => commitPattern((p) => ({ ...p, humanize: v }), true)}
                   />
                   <RotaryKnob
                     label="bpm"
@@ -721,7 +1076,9 @@ export default function App() {
                     color="orange"
                     inline
                     formatValue={(v) => `${Math.round(v)}`}
-                    onChange={(v) => setPattern((p) => ({ ...p, bpm: Math.round(v) }))}
+                    onChange={(v) =>
+                      commitPattern((p) => ({ ...p, bpm: Math.round(v) }), true)
+                    }
                   />
                 </div>
               </div>
@@ -729,14 +1086,14 @@ export default function App() {
               {/* Teenage Engineering-style Machined Speaker Grille */}
               <div
                 aria-hidden="true"
-                className={`flex-1 flex items-center ${
+                className={`cu-show-speaker flex-1 items-center ${
                   isAndroidApp ? 'justify-end pr-1' : 'justify-center px-1'
                 } min-w-0`}
               >
-                <div className="te-well rounded-full px-2.5 py-1 flex items-center justify-center border border-sky-200/10 max-w-full overflow-hidden">
+                <div className="te-well rounded-full px-2.5 py-1 flex items-center justify-center max-w-full overflow-hidden">
                   <svg
                     viewBox="0 0 112 18"
-                    className="w-[68px] sm:w-[96px] lg:w-[132px] h-[11px] lg:h-[15px] shrink-0"
+                    className="w-[62px] sm:w-[88px] lg:w-[126px] h-[11px] lg:h-[14px] shrink-0"
                   >
                     {Array.from({ length: 14 }, (_, col) =>
                       Array.from({ length: 3 }, (_, row) => {
@@ -747,8 +1104,8 @@ export default function App() {
                         const r = dist < 2.5 ? 1.55 : dist < 4.5 ? 1.35 : 1.15;
                         return (
                           <g key={`${col}-${row}`}>
-                            <circle cx={cx} cy={cy + 0.35} r={r} fill="rgba(186,218,255,0.14)" />
-                            <circle cx={cx} cy={cy} r={r} fill="#04070d" />
+                            <circle cx={cx} cy={cy + 0.35} r={r} fill="var(--cu-speaker-rim)" />
+                            <circle cx={cx} cy={cy} r={r} fill="var(--cu-speaker-hole)" />
                           </g>
                         );
                       })
@@ -756,6 +1113,27 @@ export default function App() {
                   </svg>
                 </div>
               </div>
+
+              {/* Hardware Skin Selector Button (Classic / Cream & Chrome) */}
+              <button
+                type="button"
+                onClick={handleCycleSkin}
+                title={`Switch hardware skin (current: ${activeSkinMeta.label})`}
+                aria-label={`Switch hardware skin, current ${activeSkinMeta.label}`}
+                className="te-key px-2 lg:px-2.5 py-1 rounded-lg flex items-center gap-1.5 text-[8.5px] lg:text-[10px] font-mono-tech cu-text-primary shrink-0 active:scale-95 transition-transform whitespace-nowrap"
+              >
+                <Palette className="w-3 h-3 shrink-0 text-[#ff5500]" />
+                <span className="flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                  {activeSkinMeta.swatches.map((hex, idx) => (
+                    <span
+                      key={idx}
+                      className="w-1.5 h-1.5 rounded-full border border-black/25"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+                <span className="lowercase font-semibold">{activeSkinMeta.label}</span>
+              </button>
 
               {/* Pattern & Randomizer Strip (Browser Header; on Android moved below XY Pad) */}
               {!isAndroidApp && (
@@ -766,20 +1144,20 @@ export default function App() {
                     className="px-2 lg:px-2.5 py-1 rounded bg-[#ff5500] hover:bg-[#ff661a] text-white font-semibold text-[9.5px] lg:text-[11px] lowercase flex items-center gap-1 active:scale-95 transition-transform whitespace-nowrap"
                   >
                     <Dices className="w-3 h-3 shrink-0" />
-                    <span className="xl:hidden">random</span>
-                    <span className="hidden xl:inline">random pattern</span>
+                    <span className="cu-hide-tablet">random</span>
+                    <span className="cu-show-tablet">random pattern</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setOverlay('styles')}
-                    className="te-key px-1.5 lg:px-2.5 py-1 rounded text-[9px] lg:text-[10.5px] font-mono-tech text-sky-100 hover:text-white whitespace-nowrap max-w-[92px] lg:max-w-[140px] truncate"
+                    className="te-key px-1.5 lg:px-2.5 py-1 rounded text-[9px] lg:text-[10.5px] font-mono-tech cu-text-primary whitespace-nowrap max-w-[86px] lg:max-w-[134px] truncate"
                   >
                     {activeStyleLabel}
                   </button>
 
-                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0a111c] border border-sky-200/15">
-                    <span className="text-[8.5px] lg:text-[10px] font-mono-tech text-sky-200/70">
+                  <div className="flex items-center gap-1 px-1.5 py-0.5 rounded te-oled">
+                    <span className="text-[8.5px] lg:text-[10px] font-mono-tech text-sky-200/80">
                       steps
                     </span>
                     <input
@@ -789,7 +1167,10 @@ export default function App() {
                       max={MAX_STEPS}
                       value={pattern.stepCount}
                       onChange={(e) =>
-                        setPattern((p) => updatePatternStepCount(p, Number(e.target.value)))
+                        commitPattern(
+                          (p) => updatePatternStepCount(p, Number(e.target.value)),
+                          true
+                        )
                       }
                       className="w-10 lg:w-16 accent-[#ff5500] cursor-pointer"
                       style={{ touchAction: 'none' }}
@@ -803,7 +1184,11 @@ export default function App() {
                     type="button"
                     onClick={() => setRandomizeSamples((v) => !v)}
                     className={`te-key px-1.5 lg:px-2 py-1 rounded text-[9px] lg:text-[10px] font-mono-tech whitespace-nowrap ${
-                      randomizeSamples ? 'text-sky-300 ring-1 ring-sky-400' : 'text-zinc-400'
+                      randomizeSamples
+                        ? isLightSkin
+                          ? 'text-sky-700 font-semibold ring-1 ring-sky-600'
+                          : 'text-sky-300 ring-1 ring-sky-400'
+                        : 'cu-text-subtle'
                     }`}
                   >
                     rnd kit
@@ -812,10 +1197,10 @@ export default function App() {
               )}
           </header>
 
-          {/* B + C. MAIN WORKSPACE: LEFT (LOOP FX + 6-MODULE RACK + 2x7 PADS) | RIGHT (OLED + TRANSPORT + XY PAD) */}
+          {/* B + C. MAIN WORKSPACE: LEFT (LOOP FX + 6-MODULE RACK + UTILITY BAR) | RIGHT (OLED + TRANSPORT + XY PAD) */}
           <div className="grid grid-cols-12 grid-rows-[minmax(0,1fr)] gap-1 lg:gap-3 flex-1 min-h-0 items-stretch overflow-hidden">
 
-            {/* B. LEFT ZONE: Live Loop FX + Halved 6-Module Encoder & Effect Rack + 14 Funktionspads (2x7) */}
+            {/* B. LEFT ZONE: Live Loop FX + Halved 6-Module Encoder & Effect Rack + Single-Row Utility Bar */}
             <div
               className={`${
                 isAndroidApp ? 'col-span-8' : 'col-span-9'
@@ -825,6 +1210,7 @@ export default function App() {
               <LoopFxRack
                 loopFx={loopFx}
                 isPlaying={isPlaying}
+                skin={skin}
                 onChange={(updater) => {
                   void audioEngine.ensureInitialized(patternRef.current.effects);
                   audioEngine.setLoopFxXy(xyPos.x, xyPos.y);
@@ -832,9 +1218,12 @@ export default function App() {
                 }}
                 onReset={() =>
                   setLoopFx({
-                    bitcrusher: false,
+                    hpFilter: false,
+                    lpFilter: false,
+                    hpCutoff: 480,
+                    lpCutoff: 1100,
+                    filterResonance: 2.8,
                     stutter: 'none',
-                    speed: 'normal',
                     tapeStop: false,
                     flanger: false,
                     reverb: false,
@@ -846,7 +1235,7 @@ export default function App() {
               <div className="grid grid-cols-6 gap-0 te-well rounded-xl p-1 lg:p-1.5 shrink-0 overflow-hidden">
                 {/* 1. Kit / Pattern / Utility */}
                 <div className="flex flex-col items-center justify-between gap-0.5 px-1 lg:px-1.5 min-h-0">
-                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase text-sky-200/80 leading-none shrink-0">
+                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase cu-text-muted leading-none shrink-0">
                     kit · pat
                   </span>
                   <div className="flex-1 w-full flex items-center justify-center">
@@ -869,45 +1258,52 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => cyclePreset(-1)}
-                      className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[8px] lg:text-[9.5px] font-mono-tech text-zinc-200"
+                      className="te-key cu-key-h rounded flex items-center justify-center leading-none text-[8px] lg:text-[9.5px] font-mono-tech cu-text-primary"
                     >
                       &lt;
                     </button>
                     <button
                       type="button"
                       onClick={() => cyclePreset(1)}
-                      className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[8px] lg:text-[9.5px] font-mono-tech text-zinc-200"
+                      className="te-key cu-key-h rounded flex items-center justify-center leading-none text-[8px] lg:text-[9.5px] font-mono-tech cu-text-primary"
                     >
                       &gt;
                     </button>
                     <button
                       type="button"
                       onClick={handleRandomPart}
-                      className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech text-amber-300 truncate px-0.5"
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech truncate px-0.5 ${
+                        isLightSkin ? 'text-amber-700 font-semibold' : 'text-amber-300'
+                      }`}
                     >
                       rnd pt
                     </button>
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech text-sky-300 truncate px-0.5"
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech truncate px-0.5 ${
+                        isLightSkin ? 'text-sky-700 font-semibold' : 'text-sky-300'
+                      }`}
                     >
                       load
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShiftHeld((s) => !s)}
-                      className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech truncate px-0.5 ${
-                        shiftHeld ? 'ring-1 ring-amber-400 text-amber-300' : 'text-zinc-300'
-                      }`}
+                      onClick={handleClearPart}
+                      title="Clear active instrument steps"
+                      className="te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech cu-text-subtle hover:text-rose-500 truncate px-0.5"
                     >
-                      shift
+                      clr
                     </button>
                     <button
                       type="button"
                       onClick={handleWrite}
-                      className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech truncate px-0.5 ${
-                        writeNotice ? 'ring-1 ring-emerald-400 text-emerald-400' : 'text-zinc-300'
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech truncate px-0.5 ${
+                        writeNotice
+                          ? isLightSkin
+                            ? 'ring-1 ring-emerald-600 text-emerald-700 font-semibold'
+                            : 'ring-1 ring-emerald-400 text-emerald-400'
+                          : 'cu-text-subtle'
                       }`}
                     >
                       {writeNotice ? 'ok' : 'save'}
@@ -916,8 +1312,8 @@ export default function App() {
                 </div>
 
                 {/* 2. Oscillator */}
-                <div className="flex flex-col items-center justify-between gap-0.5 border-l border-sky-200/10 px-1 lg:px-2 min-h-0">
-                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase text-sky-200/80 leading-none shrink-0">
+                <div className="flex flex-col items-center justify-between gap-0.5 border-l cu-divider-l px-1 lg:px-2 min-h-0">
+                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase cu-text-muted leading-none shrink-0">
                     oscillator
                   </span>
                   <div className="flex-1 w-full flex items-center justify-center">
@@ -931,7 +1327,7 @@ export default function App() {
                         size="xxs"
                         color="blue"
                         formatValue={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(0)}`}
-                        onChange={(v) => updateSelectedPart((p) => ({ ...p, pitch: v }))}
+                        onChange={(v) => updateSelectedPart((p) => ({ ...p, pitch: v }), true)}
                       />
                       <RotaryKnob
                         label="drive"
@@ -942,7 +1338,7 @@ export default function App() {
                         size="xxs"
                         color="orange"
                         formatValue={(v) => `${Math.round(v * 100)}`}
-                        onChange={(v) => updateSelectedPart((p) => ({ ...p, drive: v }))}
+                        onChange={(v) => updateSelectedPart((p) => ({ ...p, drive: v }), true)}
                       />
                     </div>
                   </div>
@@ -950,7 +1346,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setOverlay('samples')}
-                      className="te-key w-full h-[15px] lg:h-[19px] px-1 rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[9px] font-mono-tech text-sky-300 truncate"
+                      className={`te-key cu-key-h w-full px-1 rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[9px] font-mono-tech truncate ${
+                        isLightSkin ? 'text-sky-700 font-semibold' : 'text-sky-300'
+                      }`}
                     >
                       {currentSample?.shortName ?? 'sample'}
                     </button>
@@ -958,14 +1356,14 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => cycleSample(-1)}
-                        className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[9px] font-mono-tech text-zinc-300"
+                        className="te-key cu-key-h rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[9px] font-mono-tech cu-text-subtle"
                       >
                         prev
                       </button>
                       <button
                         type="button"
                         onClick={() => cycleSample(1)}
-                        className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[9px] font-mono-tech text-zinc-300"
+                        className="te-key cu-key-h rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[9px] font-mono-tech cu-text-subtle"
                       >
                         next
                       </button>
@@ -974,8 +1372,8 @@ export default function App() {
                 </div>
 
                 {/* 3. Filter */}
-                <div className="flex flex-col items-center justify-between gap-0.5 border-l border-sky-200/10 px-1 lg:px-1.5 min-h-0">
-                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase text-sky-200/80 leading-none shrink-0">
+                <div className="flex flex-col items-center justify-between gap-0.5 border-l cu-divider-l px-1 lg:px-1.5 min-h-0">
+                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase cu-text-muted leading-none shrink-0">
                     filter
                   </span>
                   <div className="flex-1 w-full flex items-center justify-center">
@@ -993,10 +1391,13 @@ export default function App() {
                           v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`
                         }
                         onChange={(v) =>
-                          updateSelectedPart((p) => ({
-                            ...p,
-                            filter: { ...p.filter, cutoff: v },
-                          }))
+                          updateSelectedPart(
+                            (p) => ({
+                              ...p,
+                              filter: { ...p.filter, cutoff: v },
+                            }),
+                            true
+                          )
                         }
                       />
                       <RotaryKnob
@@ -1009,10 +1410,13 @@ export default function App() {
                         color="mint"
                         formatValue={(v) => v.toFixed(1)}
                         onChange={(v) =>
-                          updateSelectedPart((p) => ({
-                            ...p,
-                            filter: { ...p.filter, resonance: v },
-                          }))
+                          updateSelectedPart(
+                            (p) => ({
+                              ...p,
+                              filter: { ...p.filter, resonance: v },
+                            }),
+                            true
+                          )
                         }
                       />
                       <RotaryKnob
@@ -1025,10 +1429,13 @@ export default function App() {
                         color="white"
                         formatValue={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 100)}`}
                         onChange={(v) =>
-                          updateSelectedPart((p) => ({
-                            ...p,
-                            filter: { ...p.filter, egInt: v },
-                          }))
+                          updateSelectedPart(
+                            (p) => ({
+                              ...p,
+                              filter: { ...p.filter, egInt: v },
+                            }),
+                            true
+                          )
                         }
                       />
                     </div>
@@ -1044,10 +1451,12 @@ export default function App() {
                             filter: { ...p.filter, type: ft },
                           }))
                         }
-                        className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[8.5px] font-mono-tech ${
+                        className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[8.5px] font-mono-tech ${
                           selectedPart.filter.type === ft
-                            ? 'text-[#ff5500] ring-1 ring-[#ff5500]'
-                            : 'text-zinc-400'
+                            ? isLightSkin
+                              ? 'text-[#d94800] font-semibold ring-1 ring-[#ff5500]'
+                              : 'text-[#ff5500] ring-1 ring-[#ff5500]'
+                            : 'cu-text-subtle'
                         }`}
                       >
                         {ft === 'lowpass' ? 'lp' : ft === 'highpass' ? 'hp' : 'bp'}
@@ -1057,8 +1466,8 @@ export default function App() {
                 </div>
 
                 {/* 4. Modulation */}
-                <div className="flex flex-col items-center justify-between gap-0.5 border-l border-sky-200/10 px-1 lg:px-2 min-h-0">
-                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase text-sky-200/80 leading-none shrink-0">
+                <div className="flex flex-col items-center justify-between gap-0.5 border-l cu-divider-l px-1 lg:px-2 min-h-0">
+                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase cu-text-muted leading-none shrink-0">
                     modulation
                   </span>
                   <div className="flex-1 w-full flex items-center justify-center">
@@ -1073,10 +1482,13 @@ export default function App() {
                         color="mint"
                         formatValue={(v) => `${v.toFixed(1)}`}
                         onChange={(v) =>
-                          updateSelectedPart((p) => ({
-                            ...p,
-                            modulation: { ...p.modulation, speed: v },
-                          }))
+                          updateSelectedPart(
+                            (p) => ({
+                              ...p,
+                              modulation: { ...p.modulation, speed: v },
+                            }),
+                            true
+                          )
                         }
                       />
                       <RotaryKnob
@@ -1089,10 +1501,13 @@ export default function App() {
                         color="mint"
                         formatValue={(v) => `${Math.round(v * 100)}`}
                         onChange={(v) =>
-                          updateSelectedPart((p) => ({
-                            ...p,
-                            modulation: { ...p.modulation, depth: v },
-                          }))
+                          updateSelectedPart(
+                            (p) => ({
+                              ...p,
+                              modulation: { ...p.modulation, depth: v },
+                            }),
+                            true
+                          )
                         }
                       />
                     </div>
@@ -1108,10 +1523,12 @@ export default function App() {
                             modulation: { ...p.modulation, dest },
                           }))
                         }
-                        className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[8.5px] font-mono-tech ${
+                        className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[8.5px] font-mono-tech ${
                           selectedPart.modulation.dest === dest
-                            ? 'text-emerald-400 ring-1 ring-emerald-400'
-                            : 'text-zinc-400'
+                            ? isLightSkin
+                              ? 'text-emerald-700 font-semibold ring-1 ring-emerald-600'
+                              : 'text-emerald-400 ring-1 ring-emerald-400'
+                            : 'cu-text-subtle'
                         }`}
                       >
                         {dest === 'cutoff' ? 'flt' : 'ptc'}
@@ -1121,8 +1538,8 @@ export default function App() {
                 </div>
 
                 {/* 5. Amp / EG + Master/Delay/Reverb Sends */}
-                <div className="flex flex-col items-center justify-between gap-0.5 border-l border-sky-200/10 px-1 lg:px-1.5 min-h-0">
-                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase text-sky-200/80 leading-none shrink-0">
+                <div className="flex flex-col items-center justify-between gap-0.5 border-l cu-divider-l px-1 lg:px-1.5 min-h-0">
+                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase cu-text-muted leading-none shrink-0">
                     amp / eg
                   </span>
                   <div className="flex-1 w-full flex items-center justify-center">
@@ -1136,7 +1553,7 @@ export default function App() {
                         size="mini"
                         color="orange"
                         formatValue={(v) => `${Math.round(v * 100)}`}
-                        onChange={(v) => updateSelectedPart((p) => ({ ...p, level: v }))}
+                        onChange={(v) => updateSelectedPart((p) => ({ ...p, level: v }), true)}
                       />
                       <RotaryKnob
                         label="pan"
@@ -1149,7 +1566,7 @@ export default function App() {
                         formatValue={(v) =>
                           Math.abs(v) < 0.05 ? 'c' : v < 0 ? `l${Math.round(-v * 50)}` : `r${Math.round(v * 50)}`
                         }
-                        onChange={(v) => updateSelectedPart((p) => ({ ...p, pan: v }))}
+                        onChange={(v) => updateSelectedPart((p) => ({ ...p, pan: v }), true)}
                       />
                       <RotaryKnob
                         label="attack"
@@ -1160,7 +1577,7 @@ export default function App() {
                         size="mini"
                         color="blue"
                         formatValue={(v) => `${Math.round(v * 100)}`}
-                        onChange={(v) => updateSelectedPart((p) => ({ ...p, attack: v }))}
+                        onChange={(v) => updateSelectedPart((p) => ({ ...p, attack: v }), true)}
                       />
                       <RotaryKnob
                         label="decay"
@@ -1171,7 +1588,7 @@ export default function App() {
                         size="mini"
                         color="blue"
                         formatValue={(v) => `${Math.round(v * 100)}`}
-                        onChange={(v) => updateSelectedPart((p) => ({ ...p, decay: v }))}
+                        onChange={(v) => updateSelectedPart((p) => ({ ...p, decay: v }), true)}
                       />
                     </div>
                   </div>
@@ -1181,8 +1598,12 @@ export default function App() {
                       onClick={() =>
                         updateSelectedPart((p) => ({ ...p, mfxSend: !p.mfxSend }))
                       }
-                      className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
-                        selectedPart.mfxSend ? 'text-[#ff5500] ring-1 ring-[#ff5500]' : 'text-zinc-400'
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
+                        selectedPart.mfxSend
+                          ? isLightSkin
+                            ? 'text-[#d94800] font-semibold ring-1 ring-[#ff5500]'
+                            : 'text-[#ff5500] ring-1 ring-[#ff5500]'
+                          : 'cu-text-subtle'
                       }`}
                     >
                       mfx
@@ -1195,10 +1616,12 @@ export default function App() {
                           delaySend: p.delaySend > 0.05 ? 0 : 0.38,
                         }))
                       }
-                      className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
                         selectedPart.delaySend > 0.05
-                          ? 'text-sky-300 ring-1 ring-sky-400'
-                          : 'text-zinc-400'
+                          ? isLightSkin
+                            ? 'text-sky-700 font-semibold ring-1 ring-sky-600'
+                            : 'text-sky-300 ring-1 ring-sky-400'
+                          : 'cu-text-subtle'
                       }`}
                     >
                       dly
@@ -1211,10 +1634,12 @@ export default function App() {
                           reverbSend: p.reverbSend > 0.05 ? 0 : 0.38,
                         }))
                       }
-                      className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
                         selectedPart.reverbSend > 0.05
-                          ? 'text-emerald-300 ring-1 ring-emerald-400'
-                          : 'text-zinc-400'
+                          ? isLightSkin
+                            ? 'text-emerald-700 font-semibold ring-1 ring-emerald-600'
+                            : 'text-emerald-300 ring-1 ring-emerald-400'
+                          : 'cu-text-subtle'
                       }`}
                     >
                       rev
@@ -1223,8 +1648,8 @@ export default function App() {
                 </div>
 
                 {/* 6. Effects */}
-                <div className="flex flex-col items-center justify-between gap-0.5 border-l border-sky-200/10 px-1 lg:px-1.5 min-h-0">
-                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase text-sky-200/80 leading-none shrink-0">
+                <div className="flex flex-col items-center justify-between gap-0.5 border-l cu-divider-l px-1 lg:px-1.5 min-h-0">
+                  <span className="text-[7.5px] lg:text-[9.5px] font-mono-tech lowercase cu-text-muted leading-none shrink-0">
                     effects
                   </span>
                   <FxVisualizer
@@ -1237,21 +1662,44 @@ export default function App() {
                   <div className="flex-1 w-full flex items-center justify-center">
                     <div className="grid grid-cols-2 gap-1.5 lg:gap-2.5 justify-items-center">
                       <RotaryKnob
-                        label={activeIfx.slice(0, 5)}
-                        value={ifxMixValue}
-                        min={0}
-                        max={1}
-                        defaultValue={0.28}
+                        label={activeIfx === 'filter' ? 'cutoff' : activeIfx.slice(0, 5)}
+                        value={ifxPrimaryValue}
+                        min={activeIfx === 'filter' ? 80 : 0}
+                        max={activeIfx === 'filter' ? 18000 : 1}
+                        defaultValue={activeIfx === 'filter' ? 14000 : 0.28}
+                        logarithmic={activeIfx === 'filter'}
                         size="xxs"
                         color="orange"
-                        formatValue={(v) => `${Math.round(v * 100)}%`}
-                        onChange={setIfxMix}
+                        formatValue={(v) =>
+                          activeIfx === 'filter'
+                            ? v >= 1000
+                              ? `${(v / 1000).toFixed(1)}k`
+                              : `${Math.round(v)}`
+                            : `${Math.round(v * 100)}%`
+                        }
+                        onChange={setIfxPrimary}
                       />
                       <RotaryKnob
-                        label="edit"
+                        label={activeIfx === 'filter' ? 'reso' : 'edit'}
                         value={ifxEditValue}
-                        min={activeIfx === 'delay' ? 0.06 : activeIfx === 'reverb' ? 0.3 : activeIfx === 'chorus' ? 0.2 : 0}
-                        max={activeIfx === 'delay' ? 0.65 : activeIfx === 'reverb' ? 3.5 : activeIfx === 'chorus' ? 6 : 1}
+                        min={
+                          activeIfx === 'delay'
+                            ? 0.06
+                            : activeIfx === 'reverb'
+                              ? 0.3
+                              : activeIfx === 'filter'
+                                ? 0.5
+                                : 0.2
+                        }
+                        max={
+                          activeIfx === 'delay'
+                            ? 0.65
+                            : activeIfx === 'reverb'
+                              ? 3.5
+                              : activeIfx === 'filter'
+                                ? 14
+                                : 6
+                        }
                         size="xxs"
                         color="mint"
                         formatValue={(v) =>
@@ -1259,35 +1707,76 @@ export default function App() {
                             ? `${Math.round(v * 1000)}`
                             : activeIfx === 'reverb'
                               ? `${v.toFixed(1)}s`
-                              : activeIfx === 'chorus'
+                              : activeIfx === 'filter'
                                 ? `${v.toFixed(1)}`
-                                : `${Math.round(v * 100)}`
+                                : `${v.toFixed(1)}`
                         }
                         onChange={setIfxEdit}
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-0.5 lg:gap-1 w-full shrink-0">
+                  <div
+                    className={`grid ${
+                      activeIfx === 'filter' ? 'grid-cols-3' : 'grid-cols-2'
+                    } gap-0.5 lg:gap-1 w-full shrink-0`}
+                  >
                     <button
                       type="button"
                       onClick={() => {
                         const nextIdx = (ifxTypes.indexOf(activeIfx) + 1) % ifxTypes.length;
-                        setPattern((p) => ({
+                        commitPattern((p) => ({
                           ...p,
                           effects: { ...p.effects, activeIfx: ifxTypes[nextIdx] },
                         }));
                       }}
-                      className="te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[8.5px] font-mono-tech text-sky-300 truncate px-0.5"
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech truncate px-0.5 ${
+                        isLightSkin ? 'text-sky-700 font-semibold' : 'text-sky-300'
+                      }`}
                     >
-                      {activeIfx.slice(0, 5)}
+                      {activeIfx === 'filter' ? 'hp/lp' : activeIfx.slice(0, 5)}
                     </button>
+                    {activeIfx === 'filter' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitPattern((p) => ({
+                            ...p,
+                            effects: {
+                              ...p.effects,
+                              masterFilter: {
+                                ...p.effects.masterFilter,
+                                type:
+                                  p.effects.masterFilter.type === 'highpass'
+                                    ? 'lowpass'
+                                    : 'highpass',
+                              },
+                            },
+                          }))
+                        }
+                        className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
+                          pattern.effects.masterFilter.type === 'highpass'
+                            ? isLightSkin
+                              ? 'text-sky-700 font-semibold ring-1 ring-sky-600'
+                              : 'text-sky-300 ring-1 ring-sky-400'
+                            : isLightSkin
+                              ? 'text-[#d94800] font-semibold ring-1 ring-[#ff5500]/75'
+                              : 'text-[#ff7a33] ring-1 ring-[#ff5500]/70'
+                        }`}
+                      >
+                        {pattern.effects.masterFilter.type === 'highpass' ? 'hp' : 'lp'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
                         updateSelectedPart((p) => ({ ...p, ifxOn: !p.ifxOn }))
                       }
-                      className={`te-key h-[15px] lg:h-[19px] rounded flex items-center justify-center leading-none text-[7.5px] lg:text-[8.5px] font-mono-tech ${
-                        selectedPart.ifxOn ? 'text-white ring-1 ring-sky-400' : 'text-zinc-400'
+                      className={`te-key cu-key-h rounded flex items-center justify-center leading-none text-[7px] lg:text-[8.5px] font-mono-tech ${
+                        selectedPart.ifxOn
+                          ? isLightSkin
+                            ? 'cu-text-primary font-semibold ring-1 ring-sky-600'
+                            : 'text-white ring-1 ring-sky-400'
+                          : 'cu-text-subtle'
                       }`}
                     >
                       fx:{selectedPart.ifxOn ? 'on' : 'off'}
@@ -1296,129 +1785,155 @@ export default function App() {
                 </div>
               </div>
 
-              {/* 14 Funktionspads: 2 Centered Rows of 7 */}
-              <div className="flex flex-col gap-0.5 lg:gap-1 shrink-0 w-full">
-                {/* Row 1 (7 Pads): Part <, Part >, Mute, Erase, Trigger, Sequencer, Keyboard */}
-                <div className="grid grid-cols-7 gap-0.5 lg:gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPartId((id) => (id + 7) % 8)}
-                    className="te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech text-zinc-200 truncate px-1"
-                  >
-                    &lt; part
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPartId((id) => (id + 1) % 8)}
-                    className="te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech text-zinc-200 truncate px-1"
-                  >
-                    part &gt;
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateSelectedPart((p) => ({ ...p, mute: !p.mute }))
-                    }
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      selectedPart.mute ? 'text-rose-400 ring-1 ring-rose-500' : 'text-zinc-200'
-                    }`}
-                  >
-                    mute
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePartErase}
-                    className="te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech text-zinc-200 hover:text-rose-300 truncate px-1"
-                  >
-                    {shiftHeld ? 'erase*' : 'erase'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPadMode('trigger')}
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      padMode === 'trigger' ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
-                    }`}
-                  >
-                    trigger
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPadMode('sequencer')}
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      padMode === 'sequencer' ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
-                    }`}
-                  >
-                    seq
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPadMode('keyboard')}
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      padMode === 'keyboard' ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
-                    }`}
-                  >
-                    key
-                  </button>
-                </div>
+              {/* Clean Single-Row Utility Bar: Mute, Prob, Undo, Redo, Load Preset, Save Preset, Save WAV */}
+              <div className="grid grid-cols-7 gap-1 lg:gap-1.5 te-well rounded-lg p-1 shrink-0 w-full">
+                <button
+                  type="button"
+                  onClick={() => handleToggleMutePart(selectedPartId)}
+                  title={`Mute / Unmute ${selectedPart.name}`}
+                  className={`te-key cu-util-h rounded px-1 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    selectedPart.mute
+                      ? isLightSkin
+                        ? 'text-rose-700 font-semibold ring-1 ring-rose-600'
+                        : 'text-rose-300 ring-1 ring-rose-500/80 bg-rose-950/35'
+                      : 'cu-text-primary'
+                  }`}
+                >
+                  {selectedPart.mute ? (
+                    <VolumeX
+                      className={`w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0 ${
+                        isLightSkin ? 'text-rose-600' : 'text-rose-400'
+                      }`}
+                    />
+                  ) : (
+                    <Volume2
+                      className={`w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0 ${
+                        isLightSkin ? 'text-sky-700' : 'text-sky-300/80'
+                      }`}
+                    />
+                  )}
+                  <span className="truncate">mute</span>
+                </button>
 
-                {/* Row 2 (7 Pads): Chord, Step Jump, Patterns, Pattern 1, Pattern 2, Pattern 3, Pattern 4 */}
-                <div className="grid grid-cols-7 gap-0.5 lg:gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setPadMode('chord')}
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      padMode === 'chord' ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
+                <button
+                  type="button"
+                  onClick={() => setProbMode((v) => !v)}
+                  title="Step Probability Edit Mode (tap steps to cycle 100% / 75% / 50% / 25%)"
+                  className={`te-key cu-util-h rounded px-1 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    probMode
+                      ? isLightSkin
+                        ? 'text-sky-700 font-semibold ring-1 ring-sky-600'
+                        : 'text-sky-300 ring-1 ring-sky-400'
+                      : 'cu-text-primary'
+                  }`}
+                >
+                  <Percent
+                    className={`w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0 ${
+                      probMode
+                        ? isLightSkin
+                          ? 'text-sky-700'
+                          : 'text-sky-300'
+                        : 'cu-text-subtle'
                     }`}
-                  >
-                    chord
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPadMode('stepJump')}
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      padMode === 'stepJump' ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
+                  />
+                  <span className="truncate">prob</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!historyMeta.canUndo}
+                  title="Undo last pattern edit"
+                  className={`te-key cu-util-h rounded px-1.5 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    historyMeta.canUndo
+                      ? 'cu-text-primary'
+                      : 'cu-text-subtle opacity-45 cursor-not-allowed'
+                  }`}
+                >
+                  <RotateCcw className="w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0" />
+                  <span className="truncate">undo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={!historyMeta.canRedo}
+                  title="Redo pattern edit"
+                  className={`te-key cu-util-h rounded px-1.5 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    historyMeta.canRedo
+                      ? 'cu-text-primary'
+                      : 'cu-text-subtle opacity-45 cursor-not-allowed'
+                  }`}
+                >
+                  <RotateCw className="w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0" />
+                  <span className="truncate">redo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOverlay('presets')}
+                  title="Load Factory or User Preset"
+                  className={`te-key cu-util-h rounded px-1.5 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    isLightSkin ? 'text-slate-800' : 'text-sky-200 hover:text-white'
+                  }`}
+                >
+                  <FolderOpen
+                    className={`w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0 ${
+                      isLightSkin ? 'text-sky-700' : 'text-sky-300'
                     }`}
-                  >
-                    step jmp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPadMode('patternSet')}
-                    className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech truncate px-1 ${
-                      padMode === 'patternSet' ? 'text-white ring-1 ring-[#ff5500]' : 'text-zinc-400'
-                    }`}
-                  >
-                    patterns
-                  </button>
-                  {[0, 1, 2, 3].map((presetIdx) => {
-                    const preset = FACTORY_PRESETS[presetIdx];
-                    const isActivePreset = pattern.id === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setPattern(clonePattern(preset))}
-                        title={preset.name}
-                        className={`te-key h-[19px] lg:h-7 rounded text-[8px] lg:text-[10px] font-mono-tech flex items-center justify-center gap-1 px-1 ${
-                          isActivePreset
-                            ? 'text-white ring-1 ring-sky-400 bg-[#1d2e47]'
-                            : 'text-sky-200/80 hover:text-white'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            isActivePreset ? 'bg-sky-400 shadow-[0_0_6px_#38bdf8]' : 'bg-zinc-600'
-                          }`}
-                        />
-                        <span>pat {presetIdx + 1}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                  />
+                  <span className="cu-hide-tablet truncate">load prst</span>
+                  <span className="cu-show-tablet truncate">load preset</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenSavePreset}
+                  title="Save current groove as Preset"
+                  className={`te-key cu-util-h rounded px-1.5 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    presetSaveNotice
+                      ? isLightSkin
+                        ? 'ring-1 ring-emerald-600 text-emerald-700 font-semibold'
+                        : 'ring-1 ring-emerald-400 text-emerald-300'
+                      : 'cu-text-primary'
+                  }`}
+                >
+                  <Save className="w-2.5 h-2.5 lg:w-3 lg:h-3 text-[#ff5500] shrink-0" />
+                  <span className="cu-hide-tablet truncate">
+                    {presetSaveNotice ? 'saved' : 'save prst'}
+                  </span>
+                  <span className="cu-show-tablet truncate">
+                    {presetSaveNotice ? 'saved!' : 'save preset'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportWav}
+                  disabled={exportingWav}
+                  aria-label="Export sequence as clean WAV audio"
+                  title="Export full sequence as seamlessly cut WAV file"
+                  className={`te-key cu-util-h rounded px-1.5 flex items-center justify-center gap-1 text-[8px] lg:text-[10px] font-mono-tech transition-colors ${
+                    exportSuccess
+                      ? isLightSkin
+                        ? 'ring-1 ring-emerald-600 text-emerald-700 font-semibold'
+                        : 'ring-1 ring-emerald-400 text-emerald-300'
+                      : exportingWav
+                        ? 'opacity-60 text-sky-500'
+                        : isLightSkin
+                          ? 'text-sky-700 font-semibold'
+                          : 'text-sky-300 hover:text-white'
+                  }`}
+                >
+                  <Download className="w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0" />
+                  <span className="truncate">
+                    {exportingWav ? 'export...' : exportSuccess ? 'saved!' : 'save wav'}
+                  </span>
+                </button>
               </div>
             </div>
 
-            {/* C. RIGHT ZONE: OLED + Transport + WAV Export + XY Kaoss Pad (+ Android Randomizer Strip) */}
+            {/* C. RIGHT ZONE: OLED + Transport + XY Kaoss Pad (+ Android Randomizer Strip) */}
             <div
               className={`${
                 isAndroidApp ? 'col-span-4' : 'col-span-3'
@@ -1434,28 +1949,28 @@ export default function App() {
                 onOpenPresets={() => setOverlay('presets')}
               />
 
-              {/* Transport (Stop, Play, Tap, WAV Sequence Export) */}
-              <div className="grid grid-cols-4 gap-1 shrink-0">
+              {/* Transport (Stop, Play, Tap) */}
+              <div className="grid grid-cols-3 gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={handleStop}
                   aria-label="Stop"
-                  className={`te-key ${
-                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
-                  } rounded flex items-center justify-center`}
+                  className="te-key cu-util-h rounded flex items-center justify-center"
                 >
-                  <span className="w-2 h-2 lg:w-2.5 lg:h-2.5 bg-zinc-200 rounded-[1px]" />
+                  <span
+                    className={`w-2 h-2 lg:w-2.5 lg:h-2.5 rounded-[1px] ${
+                      isLightSkin ? 'bg-slate-800' : 'bg-zinc-200'
+                    }`}
+                  />
                 </button>
                 <button
                   type="button"
                   onClick={handleTogglePlay}
                   aria-label="Play"
-                  className={`${
-                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
-                  } rounded flex items-center justify-center text-[10px] lg:text-xs font-bold transition-colors ${
+                  className={`cu-util-h rounded flex items-center justify-center text-[10px] lg:text-xs font-bold transition-colors ${
                     isPlaying
                       ? 'bg-[#ff5500] text-white shadow-[0_0_12px_rgba(255,85,0,0.7)]'
-                      : 'te-key text-zinc-100'
+                      : 'te-key cu-text-primary'
                   }`}
                 >
                   ▶
@@ -1463,37 +1978,16 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleTapTempo}
-                  className={`te-key ${
-                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
-                  } rounded flex items-center justify-center text-[9px] lg:text-[10.5px] font-mono-tech text-zinc-200 leading-none`}
+                  className="te-key cu-util-h rounded flex items-center justify-center text-[9px] lg:text-[10.5px] font-mono-tech cu-text-primary leading-none"
                 >
                   tap
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportWav}
-                  disabled={exportingWav}
-                  aria-label="Export sequence as clean WAV audio"
-                  title="Export full sequence as seamlessly cut WAV file"
-                  className={`te-key ${
-                    isAndroidApp ? 'h-[24px]' : 'h-[22px] lg:h-8'
-                  } rounded flex items-center justify-center gap-0.5 text-[8.5px] lg:text-[10px] font-mono-tech leading-none transition-colors ${
-                    exportSuccess
-                      ? 'ring-1 ring-emerald-400 text-emerald-300'
-                      : exportingWav
-                        ? 'opacity-60 text-sky-300'
-                        : 'text-sky-300 hover:text-white'
-                  }`}
-                >
-                  <Download className="w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0" />
-                  <span>{exportingWav ? '...' : exportSuccess ? 'ok!' : 'wav'}</span>
                 </button>
               </div>
 
               {/* XY Kaoss Pad (height reduced on Android to host Randomizer thumb bar below) */}
               <div
                 className={`flex-1 flex flex-col overflow-hidden ${
-                  isAndroidApp ? 'min-h-[46px]' : 'min-h-0'
+                  isAndroidApp ? 'min-h-[44px]' : 'min-h-0'
                 }`}
               >
                 <XyKaossPad
@@ -1534,10 +2028,12 @@ export default function App() {
                     key={btn.label}
                     type="button"
                     onClick={btn.onClick}
-                    className={`te-key ${
-                      isAndroidApp ? 'h-[20px] text-[8.5px]' : 'h-[18px] lg:h-6 text-[8px] lg:text-[9.5px]'
-                    } rounded font-mono-tech ${
-                      btn.active ? 'text-[#ff5500] ring-1 ring-[#ff5500]' : 'text-zinc-300'
+                    className={`te-key cu-xy-mode-h text-[8px] lg:text-[9.5px] rounded font-mono-tech ${
+                      btn.active
+                        ? isLightSkin
+                          ? 'text-[#d94800] font-semibold ring-1 ring-[#ff5500]'
+                          : 'text-[#ff5500] ring-1 ring-[#ff5500]'
+                        : 'cu-text-subtle'
                     }`}
                   >
                     {btn.label}
@@ -1561,15 +2057,15 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setOverlay('styles')}
-                      className="te-key h-[24px] px-2 rounded text-[9px] font-mono-tech text-sky-100 hover:text-white whitespace-nowrap truncate"
+                      className="te-key h-[24px] px-2 rounded text-[9px] font-mono-tech cu-text-primary whitespace-nowrap truncate"
                     >
                       {activeStyleLabel}
                     </button>
                   </div>
 
                   <div className="flex items-center gap-1">
-                    <div className="flex-1 flex items-center gap-1 px-1.5 h-[24px] rounded bg-[#0a111c] border border-sky-200/15 min-w-0">
-                      <span className="text-[8.5px] font-mono-tech text-sky-200/75 shrink-0">
+                    <div className="flex-1 flex items-center gap-1 px-1.5 h-[24px] rounded te-oled min-w-0">
+                      <span className="text-[8.5px] font-mono-tech text-sky-200/80 shrink-0">
                         steps
                       </span>
                       <input
@@ -1579,7 +2075,10 @@ export default function App() {
                         max={MAX_STEPS}
                         value={pattern.stepCount}
                         onChange={(e) =>
-                          setPattern((p) => updatePatternStepCount(p, Number(e.target.value)))
+                          commitPattern(
+                            (p) => updatePatternStepCount(p, Number(e.target.value)),
+                            true
+                          )
                         }
                         className="flex-1 min-w-0 accent-[#ff5500] cursor-pointer"
                         style={{ touchAction: 'none' }}
@@ -1593,7 +2092,11 @@ export default function App() {
                       type="button"
                       onClick={() => setRandomizeSamples((v) => !v)}
                       className={`te-key h-[24px] px-2 rounded text-[9px] font-mono-tech whitespace-nowrap shrink-0 ${
-                        randomizeSamples ? 'text-sky-300 ring-1 ring-sky-400' : 'text-zinc-400'
+                        randomizeSamples
+                          ? isLightSkin
+                            ? 'text-sky-700 font-semibold ring-1 ring-sky-600'
+                            : 'text-sky-300 ring-1 ring-sky-400'
+                          : 'cu-text-subtle'
                       }`}
                     >
                       rnd kit
@@ -1612,17 +2115,13 @@ export default function App() {
                 currentStep={currentStep}
                 isPlaying={isPlaying}
                 selectedPartId={selectedPartId}
-                padMode={padMode}
                 customSamples={customSamples}
-                flashingPads={flashingPads}
-                activePresetId={pattern.id}
-                horizontalSteps
+                skin={skin}
+                probMode={probMode}
                 onSelectPart={setSelectedPartId}
                 onTriggerPart={handleTriggerPart}
                 onToggleStep={handleToggleStep}
-                onJumpStep={(stepIndex) => audioEngine.jumpToStep(stepIndex)}
-                onLoadPreset={(presetIdx) => setPattern(clonePattern(FACTORY_PRESETS[presetIdx]))}
-                onQuickRandomStyle={(style) => handleRandomPattern(style)}
+                onCycleStepProbability={handleCycleStepProbability}
                 onToggleMute={handleToggleMutePart}
               />
             </div>

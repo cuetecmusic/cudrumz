@@ -19,12 +19,28 @@ function stepsFromMask(mask: number[], accentMask: number[] = []): StepCell[] {
 
 export function normalizePatternSteps(p: PatternState): PatternState {
   const stepCount = Math.max(1, Math.min(MAX_STEPS, p.stepCount || 16));
+  const rawHumanize = p.humanize;
+  const normalizedHumanize =
+    typeof rawHumanize === 'number' && Number.isFinite(rawHumanize)
+      ? Math.max(0, Math.min(1, rawHumanize))
+      : 0;
+  const needsHumanizeNorm = rawHumanize !== normalizedHumanize;
+  const rawIfx = p.effects?.activeIfx as string | undefined;
+  const normalizedIfx = rawIfx === 'bitcrush' || !rawIfx ? 'filter' : p.effects.activeIfx;
+  const needsIfxMigration = rawIfx !== normalizedIfx;
   const needsPad = p.parts.some((part) => part.steps.length < MAX_STEPS);
-  if (!needsPad && stepCount === p.stepCount) return p;
+  if (!needsPad && !needsIfxMigration && !needsHumanizeNorm && stepCount === p.stepCount) return p;
 
   return {
     ...p,
     stepCount,
+    humanize: normalizedHumanize,
+    effects: needsIfxMigration
+      ? {
+          ...p.effects,
+          activeIfx: normalizedIfx,
+        }
+      : p.effects,
     parts: p.parts.map((part) => {
       if (part.steps.length >= MAX_STEPS) return part;
       const padded = Array.from({ length: MAX_STEPS }, (_, idx) =>
@@ -90,11 +106,6 @@ export function createDefaultEffects(): EffectsState {
       decay: 1.4,
       mix: 0.22,
     },
-    bitcrush: {
-      enabled: false,
-      amount: 0.22,
-      drive: 0.18,
-    },
     chorus: {
       enabled: false,
       rate: 1.4,
@@ -105,6 +116,35 @@ export function createDefaultEffects(): EffectsState {
       type: 'lowpass',
       cutoff: 17500,
       resonance: 1.1,
+    },
+    masterVolume: 0.85,
+  };
+}
+
+export function createZeroEffects(): EffectsState {
+  return {
+    activeIfx: 'delay',
+    delay: {
+      enabled: false,
+      time: 0.28,
+      feedback: 0,
+      mix: 0,
+    },
+    reverb: {
+      enabled: false,
+      decay: 0.3,
+      mix: 0,
+    },
+    chorus: {
+      enabled: false,
+      rate: 0.2,
+      depth: 0,
+      mix: 0,
+    },
+    masterFilter: {
+      type: 'lowpass',
+      cutoff: 18000,
+      resonance: 0.5,
     },
     masterVolume: 0.85,
   };
@@ -292,14 +332,36 @@ export function createDefaultParts(): DrumPart[] {
 }
 
 export function createEmptyInitPattern(): PatternState {
+  const cleanParts = createDefaultParts().map((part) => ({
+    ...part,
+    drive: 0,
+    reverbSend: 0,
+    delaySend: 0,
+    chorusSend: 0,
+    mfxSend: false,
+    ifxOn: false,
+    filter: {
+      type: 'lowpass' as const,
+      cutoff: 18000,
+      resonance: 0.5,
+      egInt: 0,
+    },
+    modulation: {
+      speed: 4.5,
+      depth: 0,
+      dest: 'cutoff' as const,
+    },
+  }));
+
   return {
     id: 'init-00',
     name: 'init pattern',
     bpm: 126,
     swing: 0,
+    humanize: 0,
     stepCount: 16,
-    parts: createDefaultParts(),
-    effects: createDefaultEffects(),
+    parts: cleanParts,
+    effects: createZeroEffects(),
   };
 }
 
@@ -544,9 +606,10 @@ export const FACTORY_PRESETS: PatternState[] = (() => {
   fxDub.reverb.mix = 0.35;
 
   const fxPoly = createDefaultEffects();
-  fxPoly.bitcrush.enabled = true;
-  fxPoly.bitcrush.amount = 0.18;
-  fxPoly.bitcrush.drive = 0.22;
+  fxPoly.activeIfx = 'filter';
+  fxPoly.masterFilter.type = 'lowpass';
+  fxPoly.masterFilter.cutoff = 11500;
+  fxPoly.masterFilter.resonance = 2.6;
   fxPoly.chorus.enabled = true;
 
   const fxHandDrum = createDefaultEffects();

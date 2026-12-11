@@ -1,4 +1,5 @@
 import React, { useCallback, useRef } from 'react';
+import { isStagePortraitRotated } from '../audio/viewport';
 
 interface RotaryKnobProps {
   label: string;
@@ -16,9 +17,16 @@ interface RotaryKnobProps {
 
 const COLOR_HEX: Record<NonNullable<RotaryKnobProps['color']>, string> = {
   orange: '#ff5500',
+  blue: '#0284c7',
+  mint: '#10b981',
+  white: 'var(--cu-knob-white)',
+};
+
+const BRIGHT_COLOR_HEX: Record<NonNullable<RotaryKnobProps['color']>, string> = {
+  orange: '#ff5500',
   blue: '#38bdf8',
   mint: '#34d399',
-  white: '#e4e4e7',
+  white: 'var(--cu-knob-white)',
 };
 
 export const RotaryKnob: React.FC<RotaryKnobProps> = ({
@@ -69,10 +77,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragState.current) return;
-    const isRotated =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(orientation: portrait) and (max-width: 1023px)').matches;
-    const delta = isRotated
+    const delta = isStagePortraitRotated()
       ? e.clientX - dragState.current.startX
       : dragState.current.startY - e.clientY;
     const sensitivity = e.shiftKey ? 360 : 140;
@@ -110,7 +115,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   };
 
   const sizeClass = inline
-    ? 'w-6 h-6'
+    ? 'cu-knob-inline'
     : size === 'lg'
       ? 'w-11 h-11 lg:w-12 lg:h-12'
       : size === 'md'
@@ -120,10 +125,11 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
           : size === 'xs'
             ? 'w-7 h-7 lg:w-9 lg:h-9'
             : size === 'xxs'
-              ? 'w-6 h-6 lg:w-8 lg:h-8'
-              : 'w-5 h-5 lg:w-7 lg:h-7';
+              ? 'cu-knob-xxs'
+              : 'cu-knob-mini';
+
   const displayStr = formatValue ? formatValue(value) : `${Math.round(norm * 100)}`;
-  const accent = COLOR_HEX[color];
+  const accent = color === 'blue' || color === 'mint' ? BRIGHT_COLOR_HEX[color] : COLOR_HEX[color];
 
   const cx = 32;
   const cy = 32;
@@ -167,14 +173,14 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
         onKeyDown={handleKeyDown}
         onContextMenu={(e) => e.preventDefault()}
         title={`${label}: ${displayStr}`}
-        className={`relative cursor-ns-resize rounded-full shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${sizeClass}`}
+        className={`relative cursor-ns-resize rounded-full shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5500] ${sizeClass}`}
         style={{ touchAction: 'none' }}
       >
         <svg viewBox="0 0 64 64" className="w-full h-full overflow-visible">
           <path
             d={trackArc}
             fill="none"
-            stroke="rgba(186,218,255,0.16)"
+            stroke="var(--cu-knob-track)"
             strokeWidth="2.8"
             strokeLinecap="round"
           />
@@ -191,11 +197,11 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
             cx="32"
             cy="32"
             r="20.5"
-            fill="#232b38"
-            stroke="rgba(191,219,254,0.22)"
-            strokeWidth="1"
+            fill="var(--cu-knob-cap)"
+            stroke="var(--cu-knob-ring)"
+            strokeWidth="1.1"
           />
-          <circle cx="32" cy="32" r="15.5" fill="#181f2a" />
+          <circle cx="32" cy="32" r="15.5" fill="var(--cu-knob-inner)" />
           <g transform={`rotate(${angle} 32 32)`}>
             <line
               x1="32"
@@ -211,13 +217,13 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
       </div>
       <div className={`flex flex-col ${inline ? 'items-start leading-tight' : 'items-center leading-none'}`}>
         <span
-          className={`font-medium lowercase tracking-tight text-zinc-200 whitespace-nowrap leading-none ${
-            inline ? 'text-[9px]' : 'mt-px lg:mt-0.5 text-[8px] lg:text-[9.5px]'
+          className={`font-medium lowercase tracking-tight cu-text-primary whitespace-nowrap leading-none ${
+            inline ? 'text-[9px]' : 'mt-px cu-knob-label'
           }`}
         >
           {label}
         </span>
-        <span className="text-[7.5px] lg:text-[8.5px] font-mono-tech text-sky-200/80 leading-none mt-px lg:mt-0.5">
+        <span className="cu-knob-val font-mono-tech cu-text-muted leading-none mt-px">
           {displayStr}
         </span>
       </div>

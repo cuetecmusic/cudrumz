@@ -3,15 +3,25 @@ import { DrumPart, EffectsState, LoopFxState, PatternState } from './types';
 import { encodeStereoPcmWav } from './wavEncode';
 
 const DEFAULT_LOOP_FX: LoopFxState = {
-  bitcrusher: false,
+  hpFilter: false,
+  lpFilter: false,
+  hpCutoff: 480,
+  lpCutoff: 1100,
+  filterResonance: 2.8,
   stutter: 'none',
-  speed: 'normal',
   tapeStop: false,
   flanger: false,
   reverb: false,
 };
 
 const MAX_ACTIVE_VOICES = 24;
+
+function seededUnit(a: number, b: number, c: number): number {
+  let x = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
+  x = Math.imul(x ^ (x >>> 13), 1274126177);
+  x = x ^ (x >>> 16);
+  return (x >>> 0) / 4294967296;
+}
 
 function makeDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
   const k = amount * 65;
@@ -25,42 +35,6 @@ function makeDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
       curve[i] = x;
     } else {
       curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
-    }
-  }
-  return curve;
-}
-
-function makeBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
-  const nSamples = 1024;
-  const buffer = new ArrayBuffer(nSamples * 4);
-  const curve = new Float32Array(buffer);
-  const steps = Math.max(4, Math.round(64 * Math.pow(1 - amount, 1.8) + 4));
-  for (let i = 0; i < nSamples; i++) {
-    const x = (i * 2) / nSamples - 1;
-    if (amount <= 0.02) {
-      curve[i] = x;
-    } else {
-      const quantized = Math.round(x * steps) / steps;
-      curve[i] = x * (1 - amount * 0.85) + quantized * (amount * 0.85);
-    }
-  }
-  return curve;
-}
-
-function makeLoopBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
-  const nSamples = 1024;
-  const buffer = new ArrayBuffer(nSamples * 4);
-  const curve = new Float32Array(buffer);
-  const clamped = Math.max(0, Math.min(1, amount));
-  const levels = Math.max(3, Math.round(20 * Math.pow(1 - clamped, 1.75) + 3));
-  for (let i = 0; i < nSamples; i++) {
-    const x = (i * 2) / nSamples - 1;
-    if (Math.abs(x) < 0.0015 || clamped <= 0.02) {
-      curve[i] = x;
-    } else {
-      const companded = Math.sign(x) * Math.pow(Math.abs(x), 0.72);
-      const quantized = Math.round(companded * levels) / levels;
-      curve[i] = Math.max(-1, Math.min(1, quantized * 0.94));
     }
   }
   return curve;
@@ -98,8 +72,6 @@ export class ElectribeAudioEngine {
 
   // Cached curves & impulses to avoid GC churn and audio clicks
   private driveCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
-  private crushCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
-  private loopCrushCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
   private reverbImpulseCache = new Map<number, AudioBuffer>();
 
   private dryBus!: GainNode;
@@ -122,8 +94,6 @@ export class ElectribeAudioEngine {
   private chorusLfoGain!: GainNode;
   private chorusWet!: GainNode;
 
-  private bitcrushShaper!: WaveShaperNode;
-  private masterDriveShaper!: WaveShaperNode;
   private masterFilter!: BiquadFilterNode;
 
   // Live Master Flanger (pre-allocated, zero runtime allocation)
@@ -135,12 +105,16 @@ export class ElectribeAudioEngine {
   private flangerLfo!: OscillatorNode;
   private flangerLfoGain!: GainNode;
 
-  // Live Master Loop Bitcrusher (pre-allocated, zero runtime allocation)
-  private loopCrushInput!: GainNode;
-  private loopCrushDry!: GainNode;
-  private loopCrushShaper!: WaveShaperNode;
-  private loopCrushTone!: BiquadFilterNode;
-  private loopCrushWet!: GainNode;
+  // Live Master Loop HP & LP Filters (pre-allocated, zero runtime allocation)
+  private loopHpInput!: GainNode;
+  private loopHpDry!: GainNode;
+  private loopHpNode!: BiquadFilterNode;
+  private loopHpWet!: GainNode;
+
+  private loopLpInput!: GainNode;
+  private loopLpDry!: GainNode;
+  private loopLpNode!: BiquadFilterNode;
+  private loopLpWet!: GainNode;
 
   private perfGateGain!: GainNode;
   private masterCompressor!: DynamicsCompressorNode;
@@ -160,9 +134,6 @@ export class ElectribeAudioEngine {
   private onStepChange: ((step: number) => void) | null = null;
 
   private lastReverbDecayBucket = -1;
-  private lastCrushBucket = -1;
-  private lastLoopCrushBucket = -1;
-  private lastMasterDriveBucket = -1;
   private reverbSwapTimer: number | null = null;
 
   private activeVoices = new Set<ActiveVoice>();
@@ -181,26 +152,6 @@ export class ElectribeAudioEngine {
     if (!curve) {
       curve = makeDistortionCurve(bucket / 50);
       this.driveCurveCache.set(bucket, curve);
-    }
-    return curve;
-  }
-
-  private getBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
-    const bucket = Math.max(0, Math.min(50, Math.round(amount * 50)));
-    let curve = this.crushCurveCache.get(bucket);
-    if (!curve) {
-      curve = makeBitcrushCurve(bucket / 50);
-      this.crushCurveCache.set(bucket, curve);
-    }
-    return curve;
-  }
-
-  private getLoopBitcrushCurve(amount: number): Float32Array<ArrayBuffer> {
-    const bucket = Math.max(0, Math.min(50, Math.round(amount * 50)));
-    let curve = this.loopCrushCurveCache.get(bucket);
-    if (!curve) {
-      curve = makeLoopBitcrushCurve(bucket / 50);
-      this.loopCrushCurveCache.set(bucket, curve);
     }
     return curve;
   }
@@ -273,12 +224,7 @@ export class ElectribeAudioEngine {
     this.chorusDelay.connect(this.chorusWet);
     this.chorusLfo.start();
 
-    // Master FX, Flanger, Tape Brake & Filter Bus
-    this.bitcrushShaper = ctx.createWaveShaper();
-    this.bitcrushShaper.oversample = 'none';
-    this.masterDriveShaper = ctx.createWaveShaper();
-    this.masterDriveShaper.oversample = '2x';
-
+    // Master Filter, Flanger & Loop HP/LP Filter Bus
     this.masterFilter = ctx.createBiquadFilter();
 
     // Live Master Flanger
@@ -300,19 +246,26 @@ export class ElectribeAudioEngine {
     this.flangerLfoGain.connect(this.flangerDelay.delayTime);
     this.flangerLfo.start();
 
-    // Live Master Loop Bitcrusher
-    this.loopCrushInput = ctx.createGain();
-    this.loopCrushDry = ctx.createGain();
-    this.loopCrushDry.gain.value = 1;
-    this.loopCrushShaper = ctx.createWaveShaper();
-    this.loopCrushShaper.oversample = 'none';
-    this.loopCrushShaper.curve = this.getLoopBitcrushCurve(0);
-    this.loopCrushTone = ctx.createBiquadFilter();
-    this.loopCrushTone.type = 'lowpass';
-    this.loopCrushTone.frequency.value = 8500;
-    this.loopCrushTone.Q.value = 1.2;
-    this.loopCrushWet = ctx.createGain();
-    this.loopCrushWet.gain.value = 0;
+    // Live Master Loop HP & LP Filters (parallel crossfades for click-free bypass)
+    this.loopHpInput = ctx.createGain();
+    this.loopHpDry = ctx.createGain();
+    this.loopHpDry.gain.value = 1;
+    this.loopHpNode = ctx.createBiquadFilter();
+    this.loopHpNode.type = 'highpass';
+    this.loopHpNode.frequency.value = this.loopFx.hpCutoff;
+    this.loopHpNode.Q.value = this.loopFx.filterResonance;
+    this.loopHpWet = ctx.createGain();
+    this.loopHpWet.gain.value = 0;
+
+    this.loopLpInput = ctx.createGain();
+    this.loopLpDry = ctx.createGain();
+    this.loopLpDry.gain.value = 1;
+    this.loopLpNode = ctx.createBiquadFilter();
+    this.loopLpNode.type = 'lowpass';
+    this.loopLpNode.frequency.value = this.loopFx.lpCutoff;
+    this.loopLpNode.Q.value = this.loopFx.filterResonance;
+    this.loopLpWet = ctx.createGain();
+    this.loopLpWet.gain.value = 0;
 
     this.perfGateGain = ctx.createGain();
     this.perfGateGain.gain.value = 1;
@@ -333,13 +286,11 @@ export class ElectribeAudioEngine {
     this.dryBus.connect(this.perfReverbSend);
     this.perfReverbSend.connect(this.reverbInput);
 
-    this.dryMixGain.connect(this.bitcrushShaper);
-    this.delayWet.connect(this.bitcrushShaper);
-    this.reverbWet.connect(this.bitcrushShaper);
-    this.chorusWet.connect(this.bitcrushShaper);
+    this.dryMixGain.connect(this.masterFilter);
+    this.delayWet.connect(this.masterFilter);
+    this.reverbWet.connect(this.masterFilter);
+    this.chorusWet.connect(this.masterFilter);
 
-    this.bitcrushShaper.connect(this.masterDriveShaper);
-    this.masterDriveShaper.connect(this.masterFilter);
     this.masterFilter.connect(this.flangerInput);
 
     this.flangerInput.connect(this.flangerDry);
@@ -348,16 +299,22 @@ export class ElectribeAudioEngine {
     this.flangerFeedback.connect(this.flangerDelay);
     this.flangerDelay.connect(this.flangerWet);
 
-    this.flangerDry.connect(this.loopCrushInput);
-    this.flangerWet.connect(this.loopCrushInput);
+    this.flangerDry.connect(this.loopHpInput);
+    this.flangerWet.connect(this.loopHpInput);
 
-    this.loopCrushInput.connect(this.loopCrushDry);
-    this.loopCrushInput.connect(this.loopCrushShaper);
-    this.loopCrushShaper.connect(this.loopCrushTone);
-    this.loopCrushTone.connect(this.loopCrushWet);
+    this.loopHpInput.connect(this.loopHpDry);
+    this.loopHpInput.connect(this.loopHpNode);
+    this.loopHpNode.connect(this.loopHpWet);
 
-    this.loopCrushDry.connect(this.perfGateGain);
-    this.loopCrushWet.connect(this.perfGateGain);
+    this.loopHpDry.connect(this.loopLpInput);
+    this.loopHpWet.connect(this.loopLpInput);
+
+    this.loopLpInput.connect(this.loopLpDry);
+    this.loopLpInput.connect(this.loopLpNode);
+    this.loopLpNode.connect(this.loopLpWet);
+
+    this.loopLpDry.connect(this.perfGateGain);
+    this.loopLpWet.connect(this.perfGateGain);
     this.perfGateGain.connect(this.masterCompressor);
     this.masterCompressor.connect(this.masterGain);
     this.masterGain.connect(this.analyser);
@@ -396,20 +353,6 @@ export class ElectribeAudioEngine {
       now,
       0.025
     );
-
-    const crushAmt = effects.bitcrush.enabled ? effects.bitcrush.amount : 0;
-    const crushBucket = Math.max(0, Math.min(50, Math.round(crushAmt * 50)));
-    if (crushBucket !== this.lastCrushBucket) {
-      this.lastCrushBucket = crushBucket;
-      this.bitcrushShaper.curve = this.getBitcrushCurve(crushBucket / 50);
-    }
-
-    const driveAmt = effects.bitcrush.enabled ? effects.bitcrush.drive : 0;
-    const driveBucket = Math.max(0, Math.min(50, Math.round(driveAmt * 50)));
-    if (driveBucket !== this.lastMasterDriveBucket) {
-      this.lastMasterDriveBucket = driveBucket;
-      this.masterDriveShaper.curve = this.getDriveCurve(driveBucket / 50);
-    }
 
     this.masterFilter.type = effects.masterFilter.type;
     this.masterFilter.frequency.setTargetAtTime(
@@ -452,11 +395,11 @@ export class ElectribeAudioEngine {
       this.lastReverbDecayBucket = decayBucket;
       if (this.reverbSwapTimer !== null) {
         clearTimeout(this.reverbSwapTimer);
-      }
-      this.reverbWet.gain.setTargetAtTime(0, now, 0.008);
-      this.reverbSwapTimer = window.setTimeout(() => {
         this.reverbSwapTimer = null;
-        if (!this.ctx) return;
+      }
+
+      const loadCachedBuffer = () => {
+        if (!this.ctx) return null;
         let buf = this.reverbImpulseCache.get(decayBucket);
         if (!buf) {
           buf = createReverbImpulse(this.ctx, decayBucket / 4);
@@ -466,12 +409,27 @@ export class ElectribeAudioEngine {
           }
           this.reverbImpulseCache.set(decayBucket, buf);
         }
-        this.convolver.buffer = buf;
-        const latestFx = this.patternRef?.effects ?? effects;
-        const pMix = latestFx.reverb.enabled ? Math.max(0, Math.min(1, latestFx.reverb.mix)) : 0;
-        const mixOut = this.loopFx.reverb ? Math.max(pMix, 0.38 + this.loopFxXy.x * 0.58) : pMix;
-        this.reverbWet.gain.setTargetAtTime(mixOut, this.ctx.currentTime, 0.02);
-      }, 24);
+        return buf;
+      };
+
+      // Instant swap with zero timer overhead when reverb wet output is silent
+      if (targetRevMix <= 0.005) {
+        this.reverbWet.gain.setTargetAtTime(0, now, 0.008);
+        const buf = loadCachedBuffer();
+        if (buf) this.convolver.buffer = buf;
+      } else {
+        this.reverbWet.gain.setTargetAtTime(0, now, 0.008);
+        this.reverbSwapTimer = window.setTimeout(() => {
+          this.reverbSwapTimer = null;
+          if (!this.ctx) return;
+          const buf = loadCachedBuffer();
+          if (buf) this.convolver.buffer = buf;
+          const latestFx = this.patternRef?.effects ?? effects;
+          const pMix = latestFx.reverb.enabled ? Math.max(0, Math.min(1, latestFx.reverb.mix)) : 0;
+          const mixOut = this.loopFx.reverb ? Math.max(pMix, 0.38 + this.loopFxXy.x * 0.58) : pMix;
+          this.reverbWet.gain.setTargetAtTime(mixOut, this.ctx.currentTime, 0.02);
+        }, 24);
+      }
     } else if (this.reverbSwapTimer === null) {
       this.reverbWet.gain.setTargetAtTime(targetRevMix, now, 0.02);
     }
@@ -504,33 +462,31 @@ export class ElectribeAudioEngine {
     }
   }
 
-  private applyLoopBitcrusherParams() {
+  private applyLoopFilterParams() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const x = this.loopFxXy.x;
-    const y = this.loopFxXy.y;
+    const hpCutoff = Math.max(60, Math.min(6500, this.loopFx.hpCutoff));
+    const lpCutoff = Math.max(120, Math.min(16500, this.loopFx.lpCutoff));
+    const resonance = Math.max(0.5, Math.min(11, this.loopFx.filterResonance));
 
-    if (this.loopFx.bitcrusher) {
-      const crushAmt = 0.35 + x * 0.65;
-      const bucket = Math.max(1, Math.min(50, Math.round(crushAmt * 50)));
-      if (bucket !== this.lastLoopCrushBucket) {
-        this.lastLoopCrushBucket = bucket;
-        this.loopCrushShaper.curve = this.getLoopBitcrushCurve(bucket / 50);
-      }
-      const toneHz = 2800 + y * 9200;
-      const wet = 0.56 + y * 0.38;
-      const dry = Math.max(0.2, 0.52 - y * 0.3);
-
-      this.loopCrushTone.frequency.setTargetAtTime(toneHz, now, 0.018);
-      this.loopCrushDry.gain.setTargetAtTime(dry, now, 0.015);
-      this.loopCrushWet.gain.setTargetAtTime(wet, now, 0.015);
+    this.loopHpNode.frequency.setTargetAtTime(hpCutoff, now, 0.014);
+    this.loopHpNode.Q.setTargetAtTime(resonance, now, 0.014);
+    if (this.loopFx.hpFilter) {
+      this.loopHpDry.gain.setTargetAtTime(0, now, 0.012);
+      this.loopHpWet.gain.setTargetAtTime(1, now, 0.012);
     } else {
-      if (this.lastLoopCrushBucket !== 0) {
-        this.lastLoopCrushBucket = 0;
-        this.loopCrushShaper.curve = this.getLoopBitcrushCurve(0);
-      }
-      this.loopCrushWet.gain.setTargetAtTime(0, now, 0.015);
-      this.loopCrushDry.gain.setTargetAtTime(1, now, 0.015);
+      this.loopHpWet.gain.setTargetAtTime(0, now, 0.012);
+      this.loopHpDry.gain.setTargetAtTime(1, now, 0.012);
+    }
+
+    this.loopLpNode.frequency.setTargetAtTime(lpCutoff, now, 0.014);
+    this.loopLpNode.Q.setTargetAtTime(resonance, now, 0.014);
+    if (this.loopFx.lpFilter) {
+      this.loopLpDry.gain.setTargetAtTime(0, now, 0.012);
+      this.loopLpWet.gain.setTargetAtTime(1, now, 0.012);
+    } else {
+      this.loopLpWet.gain.setTargetAtTime(0, now, 0.012);
+      this.loopLpDry.gain.setTargetAtTime(1, now, 0.012);
     }
   }
 
@@ -539,9 +495,17 @@ export class ElectribeAudioEngine {
       x: Math.max(0, Math.min(1, x)),
       y: Math.max(0, Math.min(1, y)),
     };
+    if (this.loopFx.hpFilter) {
+      this.loopFx.hpCutoff = Math.round(60 * Math.pow(6500 / 60, this.loopFxXy.x));
+      this.loopFx.filterResonance = Number((0.7 + this.loopFxXy.y * 9.5).toFixed(1));
+    }
+    if (this.loopFx.lpFilter) {
+      this.loopFx.lpCutoff = Math.round(120 * Math.pow(16000 / 120, this.loopFxXy.x));
+      this.loopFx.filterResonance = Number((0.7 + this.loopFxXy.y * 9.5).toFixed(1));
+    }
     if (!this.ctx) return;
-    if (this.loopFx.bitcrusher) {
-      this.applyLoopBitcrusherParams();
+    if (this.loopFx.hpFilter || this.loopFx.lpFilter) {
+      this.applyLoopFilterParams();
     }
     if (this.loopFx.flanger) {
       this.applyFlangerParams();
@@ -567,8 +531,14 @@ export class ElectribeAudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    if (prev.bitcrusher !== next.bitcrusher) {
-      this.applyLoopBitcrusherParams();
+    if (
+      prev.hpFilter !== next.hpFilter ||
+      prev.lpFilter !== next.lpFilter ||
+      prev.hpCutoff !== next.hpCutoff ||
+      prev.lpCutoff !== next.lpCutoff ||
+      prev.filterResonance !== next.filterResonance
+    ) {
+      this.applyLoopFilterParams();
     }
     if (prev.flanger !== next.flanger) {
       this.applyFlangerParams();
@@ -682,8 +652,12 @@ export class ElectribeAudioEngine {
     const baseCut = Math.max(60, Math.min(18000, part.filter.cutoff));
     const egInt = part.filter.egInt ?? 0;
 
+    const startFreq =
+      Math.abs(egInt) > 0.04
+        ? Math.max(60, Math.min(18500, baseCut * Math.pow(2, egInt * 3.0)))
+        : baseCut;
+
     if (Math.abs(egInt) > 0.04) {
-      const startFreq = Math.max(60, Math.min(18500, baseCut * Math.pow(2, egInt * 3.0)));
       filter.frequency.setValueAtTime(startFreq, when);
       filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + part.decay * 0.25);
     } else {
@@ -705,31 +679,33 @@ export class ElectribeAudioEngine {
         lfo.connect(lfoGain);
         lfoGain.connect(src.detune);
       } else {
-        lfoGain.gain.setValueAtTime(part.modulation.depth * baseCut * 0.45, when);
+        const safeModBase = Math.min(startFreq, baseCut);
+        lfoGain.gain.setValueAtTime(part.modulation.depth * safeModBase * 0.42, when);
         lfo.connect(lfoGain);
         lfoGain.connect(filter.frequency);
       }
       lfo.start(when);
     }
 
-    // Click-free Attack + Decay Amp Envelope
+    // Click-free Attack + Decay Amp Envelope (strictly monotonic automation timestamps)
     const envGain = ctx.createGain();
     const velBoost = (accent ? 1.18 : 0.92) * velocityScale;
     const targetGain = Math.max(0.001, Math.min(1.3, part.level * velBoost));
     const maxDur = buffer.duration / Math.max(0.2, initialRate);
-    const attackSec = Math.max(0.0012, (part.attack ?? 0) * 0.09);
-    const decayTime = Math.max(0.045, maxDur * Math.pow(part.decay, 1.35));
-    const stopAt = when + Math.min(maxDur + 0.03, Math.max(attackSec + 0.045, decayTime + 0.06));
-    const fadeOutStart = Math.max(when + attackSec + 0.005, stopAt - 0.004);
+    const attackSec = Math.min(maxDur * 0.45, Math.max(0.0015, (part.attack ?? 0) * 0.09));
+    const decayTime = Math.max(0.04, maxDur * Math.pow(part.decay, 1.35));
+    const stopAt = when + Math.max(attackSec + 0.025, Math.min(maxDur + 0.02, decayTime + 0.04));
+    const peakAt = when + attackSec;
+    const fadeOutStart = Math.max(peakAt + 0.008, stopAt - 0.006);
 
     envGain.gain.setValueAtTime(0.0001, when);
-    envGain.gain.linearRampToValueAtTime(targetGain, when + attackSec);
+    envGain.gain.linearRampToValueAtTime(targetGain, peakAt);
 
-    if (part.decay < 0.96) {
-      const expEnd = Math.max(when + attackSec + 0.015, Math.min(fadeOutStart, when + decayTime));
-      envGain.gain.exponentialRampToValueAtTime(0.001, expEnd);
+    if (part.decay < 0.96 && fadeOutStart > peakAt + 0.012) {
+      const expEnd = Math.max(peakAt + 0.01, Math.min(fadeOutStart, when + decayTime));
+      envGain.gain.exponentialRampToValueAtTime(0.0015, expEnd);
     }
-    envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.001);
+    envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.0015);
 
     filter.connect(envGain);
 
@@ -806,14 +782,6 @@ export class ElectribeAudioEngine {
     }
   }
 
-  public jumpToStep(stepIdx: number) {
-    if (!this.patternRef) return;
-    const count = Math.max(1, this.patternRef.stepCount);
-    const next = ((stepIdx % count) + count) % count;
-    this.currentStep = next;
-    this.barStep = next;
-  }
-
   public async start(pattern: PatternState, onStep: (step: number) => void) {
     const ctx = await this.ensureInitialized(pattern.effects);
     this.patternRef = pattern;
@@ -869,6 +837,7 @@ export class ElectribeAudioEngine {
     this.currentStep = 0;
     this.barStep = 0;
     this.stutterTick = 0;
+    this.tapeStopStartTime = null;
     this.tapeStoppedSilent = false;
     this.onStepChange?.(-1);
   }
@@ -932,9 +901,6 @@ export class ElectribeAudioEngine {
     if (this.loopFx.stutter === '1/32') {
       stepDuration *= 0.5;
     }
-    if (this.loopFx.speed === 'half') {
-      stepDuration *= 2.0;
-    }
 
     if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
       const elapsed = Math.max(0, this.nextStepTime - this.tapeStopStartTime);
@@ -945,17 +911,39 @@ export class ElectribeAudioEngine {
     return Math.max(0.025, stepDuration);
   }
 
-  private scheduleStep(stepIdx: number, time: number, _stepDuration: number, velocityScale: number) {
+  private scheduleStep(stepIdx: number, time: number, stepDuration: number, velocityScale: number) {
     if (!this.patternRef || !this.ctx) return;
     const parts = this.patternRef.parts;
     const anySolo = parts.some((p) => p.solo);
+    const humanize = Math.max(0, Math.min(1, this.patternRef.humanize ?? 0));
 
     for (const part of parts) {
       if (anySolo ? !part.solo : part.mute) continue;
       const cell = part.steps[stepIdx];
-      if (cell?.active) {
-        this.triggerPart(part, time, cell.accent && velocityScale > 0.9, 0, velocityScale);
+      if (!cell?.active) continue;
+
+      const prob = cell.probability ?? 1;
+      if (prob < 0.999 && Math.random() > prob) continue;
+
+      let triggerTime = time;
+      let vel = velocityScale;
+      let humanPitch = 0;
+
+      if (humanize > 0.005) {
+        const timingScale = part.id === 0 ? 0.35 : 1.0;
+        const maxJitter = Math.min(0.014, stepDuration * 0.22) * humanize * timingScale;
+        triggerTime = time + Math.random() * maxJitter;
+
+        const velSpread = (part.id === 0 ? 0.1 : 0.22) * humanize;
+        const velJitter = 1 + (Math.random() * 2 - 1) * velSpread;
+        vel = Math.max(0.5, Math.min(1.3, velocityScale * velJitter));
+
+        if (part.id !== 0) {
+          humanPitch = (Math.random() * 2 - 1) * 0.18 * humanize;
+        }
       }
+
+      this.triggerPart(part, triggerTime, cell.accent && velocityScale > 0.9, humanPitch, vel);
     }
 
     const sessionId = this.playSessionId;
@@ -995,16 +983,15 @@ export class ElectribeAudioEngine {
     const stepCount = Math.max(1, Math.min(64, Math.round(pattern.stepCount)));
     const secondsPerBeat = 60.0 / Math.max(40, Math.min(240, pattern.bpm));
     const sixteenth = secondsPerBeat / 4;
-    const speedMult = loopFx.speed === 'half' ? 2.0 : 1.0;
 
-    // Exact per-step durations matching live swing & half-time timing
+    // Exact per-step durations matching live swing timing
     const durations: number[] = [];
     let loopDurationSec = 0;
 
     for (let stepIdx = 0; stepIdx < stepCount; stepIdx++) {
       const isOdd = stepIdx % 2 === 1;
       const swingOffset = pattern.swing * sixteenth * 0.55;
-      const dur = Math.max(0.025, (isOdd ? sixteenth - swingOffset : sixteenth + swingOffset) * speedMult);
+      const dur = Math.max(0.025, isOdd ? sixteenth - swingOffset : sixteenth + swingOffset);
       durations.push(dur);
       loopDurationSec += dur;
     }
@@ -1078,15 +1065,7 @@ export class ElectribeAudioEngine {
     chorusDelay.connect(chorusWet);
     chorusLfo.start(0);
 
-    // Master Crush / Drive / Filter / Flanger / Compressor / Gain
-    const bitcrushShaper = offline.createWaveShaper();
-    bitcrushShaper.oversample = 'none';
-    bitcrushShaper.curve = this.getBitcrushCurve(fx.bitcrush.enabled ? fx.bitcrush.amount : 0);
-
-    const masterDriveShaper = offline.createWaveShaper();
-    masterDriveShaper.oversample = '2x';
-    masterDriveShaper.curve = this.getDriveCurve(fx.bitcrush.enabled ? fx.bitcrush.drive : 0);
-
+    // Master Filter / Flanger / Loop HP-LP Filter / Compressor / Gain
     const masterFilter = offline.createBiquadFilter();
     masterFilter.type = fx.masterFilter.type;
     masterFilter.frequency.value = Math.max(40, Math.min(18500, fx.masterFilter.cutoff));
@@ -1121,27 +1100,26 @@ export class ElectribeAudioEngine {
     flangerLfoGain.connect(flangerDelay.delayTime);
     flangerLfo.start(0);
 
-    // Offline Master Loop Bitcrusher
-    const loopCrushInput = offline.createGain();
-    const loopCrushDry = offline.createGain();
-    const loopCrushShaper = offline.createWaveShaper();
-    loopCrushShaper.oversample = 'none';
-    const loopCrushTone = offline.createBiquadFilter();
-    loopCrushTone.type = 'lowpass';
-    loopCrushTone.Q.value = 1.2;
-    const loopCrushWet = offline.createGain();
+    // Offline Master Loop HP & LP Filters
+    const loopHpInput = offline.createGain();
+    const loopHpDry = offline.createGain();
+    const loopHpNode = offline.createBiquadFilter();
+    loopHpNode.type = 'highpass';
+    loopHpNode.frequency.value = Math.max(60, Math.min(6500, loopFx.hpCutoff));
+    loopHpNode.Q.value = Math.max(0.5, Math.min(11, loopFx.filterResonance));
+    const loopHpWet = offline.createGain();
+    loopHpDry.gain.value = loopFx.hpFilter ? 0 : 1;
+    loopHpWet.gain.value = loopFx.hpFilter ? 1 : 0;
 
-    if (loopFx.bitcrusher) {
-      loopCrushShaper.curve = this.getLoopBitcrushCurve(0.35 + x * 0.65);
-      loopCrushTone.frequency.value = 2800 + y * 9200;
-      loopCrushDry.gain.value = Math.max(0.2, 0.52 - y * 0.3);
-      loopCrushWet.gain.value = 0.56 + y * 0.38;
-    } else {
-      loopCrushShaper.curve = this.getLoopBitcrushCurve(0);
-      loopCrushTone.frequency.value = 8500;
-      loopCrushDry.gain.value = 1;
-      loopCrushWet.gain.value = 0;
-    }
+    const loopLpInput = offline.createGain();
+    const loopLpDry = offline.createGain();
+    const loopLpNode = offline.createBiquadFilter();
+    loopLpNode.type = 'lowpass';
+    loopLpNode.frequency.value = Math.max(120, Math.min(16500, loopFx.lpCutoff));
+    loopLpNode.Q.value = Math.max(0.5, Math.min(11, loopFx.filterResonance));
+    const loopLpWet = offline.createGain();
+    loopLpDry.gain.value = loopFx.lpFilter ? 0 : 1;
+    loopLpWet.gain.value = loopFx.lpFilter ? 1 : 0;
 
     const masterCompressor = offline.createDynamicsCompressor();
     masterCompressor.threshold.value = -10;
@@ -1157,13 +1135,11 @@ export class ElectribeAudioEngine {
     dryBus.connect(perfReverbSend);
     perfReverbSend.connect(reverbInput);
 
-    dryMixGain.connect(bitcrushShaper);
-    delayWet.connect(bitcrushShaper);
-    reverbWet.connect(bitcrushShaper);
-    chorusWet.connect(bitcrushShaper);
+    dryMixGain.connect(masterFilter);
+    delayWet.connect(masterFilter);
+    reverbWet.connect(masterFilter);
+    chorusWet.connect(masterFilter);
 
-    bitcrushShaper.connect(masterDriveShaper);
-    masterDriveShaper.connect(masterFilter);
     masterFilter.connect(flangerInput);
 
     flangerInput.connect(flangerDry);
@@ -1172,34 +1148,64 @@ export class ElectribeAudioEngine {
     flangerFeedback.connect(flangerDelay);
     flangerDelay.connect(flangerWet);
 
-    flangerDry.connect(loopCrushInput);
-    flangerWet.connect(loopCrushInput);
+    flangerDry.connect(loopHpInput);
+    flangerWet.connect(loopHpInput);
 
-    loopCrushInput.connect(loopCrushDry);
-    loopCrushInput.connect(loopCrushShaper);
-    loopCrushShaper.connect(loopCrushTone);
-    loopCrushTone.connect(loopCrushWet);
+    loopHpInput.connect(loopHpDry);
+    loopHpInput.connect(loopHpNode);
+    loopHpNode.connect(loopHpWet);
 
-    loopCrushDry.connect(masterCompressor);
-    loopCrushWet.connect(masterCompressor);
+    loopHpDry.connect(loopLpInput);
+    loopHpWet.connect(loopLpInput);
+
+    loopLpInput.connect(loopLpDry);
+    loopLpInput.connect(loopLpNode);
+    loopLpNode.connect(loopLpWet);
+
+    loopLpDry.connect(masterCompressor);
+    loopLpWet.connect(masterCompressor);
     masterCompressor.connect(masterGain);
     masterGain.connect(offline.destination);
 
     const anySolo = pattern.parts.some((p) => p.solo);
+    const humanize = Math.max(0, Math.min(1, pattern.humanize ?? 0));
     let lastOpenHat: { env: GainNode; src: AudioBufferSourceNode } | null = null;
 
     for (let pass = 0; pass < totalPasses; pass++) {
       let stepTime = pass * loopDurationSec;
       for (let stepIdx = 0; stepIdx < stepCount; stepIdx++) {
-        const when = stepTime;
+        const stepDur = durations[stepIdx];
 
         for (const part of pattern.parts) {
           if (anySolo ? !part.solo : part.mute) continue;
           const cell = part.steps[stepIdx];
           if (!cell?.active) continue;
 
+          const prob = cell.probability ?? 1;
+          if (prob < 0.999 && seededUnit(pass + 1, stepIdx + 1, part.id + 1) > prob) continue;
+
           const buffer = this.samples.get(part.sampleId);
           if (!buffer) continue;
+
+          let when = stepTime;
+          let velScale = 1;
+          let humanPitch = 0;
+
+          if (humanize > 0.005) {
+            const rTime = seededUnit(pass + 7, stepIdx + 13, part.id + 101);
+            const rVel = seededUnit(pass + 19, stepIdx + 29, part.id + 211);
+            const rPitch = seededUnit(pass + 31, stepIdx + 43, part.id + 307);
+            const timingScale = part.id === 0 ? 0.35 : 1.0;
+            const maxJitter = Math.min(0.014, stepDur * 0.22) * humanize * timingScale;
+            when = stepTime + rTime * maxJitter;
+
+            const velSpread = (part.id === 0 ? 0.1 : 0.22) * humanize;
+            velScale = Math.max(0.5, Math.min(1.3, 1 + (rVel * 2 - 1) * velSpread));
+
+            if (part.id !== 0) {
+              humanPitch = (rPitch * 2 - 1) * 0.18 * humanize;
+            }
+          }
 
           if (part.id === 3 && lastOpenHat) {
             try {
@@ -1212,7 +1218,7 @@ export class ElectribeAudioEngine {
             lastOpenHat = null;
           }
 
-          const totalPitch = Math.max(-24, Math.min(24, part.pitch));
+          const totalPitch = Math.max(-24, Math.min(24, part.pitch + humanPitch));
           const rate = Math.pow(2, totalPitch / 12);
 
           const src = offline.createBufferSource();
@@ -1232,8 +1238,12 @@ export class ElectribeAudioEngine {
           const baseCut = Math.max(60, Math.min(18000, part.filter.cutoff));
           const egInt = part.filter.egInt ?? 0;
 
+          const startFreq =
+            Math.abs(egInt) > 0.04
+              ? Math.max(60, Math.min(18500, baseCut * Math.pow(2, egInt * 3.0)))
+              : baseCut;
+
           if (Math.abs(egInt) > 0.04) {
-            const startFreq = Math.max(60, Math.min(18500, baseCut * Math.pow(2, egInt * 3.0)));
             filter.frequency.setValueAtTime(startFreq, when);
             filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + part.decay * 0.25);
           } else {
@@ -1253,7 +1263,8 @@ export class ElectribeAudioEngine {
               lfo.connect(lfoGain);
               lfoGain.connect(src.detune);
             } else {
-              lfoGain.gain.setValueAtTime(part.modulation.depth * baseCut * 0.45, when);
+              const safeModBase = Math.min(startFreq, baseCut);
+              lfoGain.gain.setValueAtTime(part.modulation.depth * safeModBase * 0.42, when);
               lfo.connect(lfoGain);
               lfoGain.connect(filter.frequency);
             }
@@ -1261,22 +1272,23 @@ export class ElectribeAudioEngine {
           }
 
           const envGain = offline.createGain();
-          const velBoost = cell.accent ? 1.18 : 0.92;
+          const velBoost = (cell.accent ? 1.18 : 0.92) * velScale;
           const targetGain = Math.max(0.001, Math.min(1.3, part.level * velBoost));
           const maxDur = buffer.duration / Math.max(0.2, rate);
-          const attackSec = Math.max(0.0012, (part.attack ?? 0) * 0.09);
-          const decayTime = Math.max(0.045, maxDur * Math.pow(part.decay, 1.35));
-          const stopAt = when + Math.min(maxDur + 0.03, Math.max(attackSec + 0.045, decayTime + 0.06));
-          const fadeOutStart = Math.max(when + attackSec + 0.005, stopAt - 0.004);
+          const attackSec = Math.min(maxDur * 0.45, Math.max(0.0015, (part.attack ?? 0) * 0.09));
+          const decayTime = Math.max(0.04, maxDur * Math.pow(part.decay, 1.35));
+          const stopAt = when + Math.max(attackSec + 0.025, Math.min(maxDur + 0.02, decayTime + 0.04));
+          const peakAt = when + attackSec;
+          const fadeOutStart = Math.max(peakAt + 0.008, stopAt - 0.006);
 
           envGain.gain.setValueAtTime(0.0001, when);
-          envGain.gain.linearRampToValueAtTime(targetGain, when + attackSec);
+          envGain.gain.linearRampToValueAtTime(targetGain, peakAt);
 
-          if (part.decay < 0.96) {
-            const expEnd = Math.max(when + attackSec + 0.015, Math.min(fadeOutStart, when + decayTime));
-            envGain.gain.exponentialRampToValueAtTime(0.001, expEnd);
+          if (part.decay < 0.96 && fadeOutStart > peakAt + 0.012) {
+            const expEnd = Math.max(peakAt + 0.01, Math.min(fadeOutStart, when + decayTime));
+            envGain.gain.exponentialRampToValueAtTime(0.0015, expEnd);
           }
-          envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.001);
+          envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.0015);
 
           filter.connect(envGain);
 

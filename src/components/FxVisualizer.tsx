@@ -60,19 +60,40 @@ export const FxVisualizer: React.FC<FxVisualizerProps> = ({
           ctx.ellipse(w * 0.5, h * 0.5, rx, ry, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
-      } else if (active === 'bitcrush') {
-        const crushAmt = fx.bitcrush.amount;
-        const levels = Math.max(2, Math.round(7 - crushAmt * 5));
-        for (let i = 0; i < 14; i++) {
-          const raw = Math.sin(phase * 1.8 + i * 0.55) * 0.5 + 0.5;
-          const stepped = Math.round(raw * levels) / levels;
-          const barH = Math.max(2.5, (stepped * 16 * h) / 24);
-          const x = ((8 + i * 12) / 180) * w;
-          const barW = (8 / 180) * w;
-          ctx.globalAlpha = enabled ? 0.4 + stepped * 0.6 : 0.25;
-          ctx.fillStyle = i % 3 === 0 ? '#ff5500' : '#fbbf24';
-          ctx.fillRect(x, h - 2 - barH, barW, barH);
+      } else if (active === 'filter') {
+        const isHp = fx.masterFilter.type === 'highpass';
+        const normCut = Math.max(
+          0,
+          Math.min(1, Math.log(Math.max(80, fx.masterFilter.cutoff) / 80) / Math.log(18000 / 80))
+        );
+        const cutX = (14 + normCut * 152) * (w / 180);
+        const resBoost = Math.min(8, (fx.masterFilter.resonance - 0.5) * 0.65);
+
+        ctx.globalAlpha = enabled ? 0.92 : 0.35;
+        ctx.strokeStyle = isHp ? '#38bdf8' : '#ff5500';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i <= 28; i++) {
+          const px = (i / 28) * w;
+          const dist = (px - cutX) / (w * 0.14);
+          let level = 0.52;
+          if (isHp) {
+            level = px < cutX ? Math.max(0.08, 0.52 - Math.abs(dist) * 0.24) : 0.52;
+          } else {
+            level = px > cutX ? Math.max(0.08, 0.52 - Math.abs(dist) * 0.24) : 0.52;
+          }
+          const peak = Math.exp(-dist * dist * 1.8) * (resBoost / 12);
+          const wobble = Math.sin(phase * 1.5 + i * 0.25) * (isPlaying ? 0.03 : 0);
+          const py = h - Math.max(2, Math.min(h - 2, (level + peak + wobble) * h));
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
         }
+        ctx.stroke();
+
+        ctx.fillStyle = isHp ? '#38bdf8' : '#ff5500';
+        ctx.beginPath();
+        ctx.arc(cutX, h * 0.45, 2.2, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         const amp = 3 + fx.chorus.mix * 6;
         const rate = 0.6 + fx.chorus.rate * 0.25;
@@ -118,7 +139,7 @@ export const FxVisualizer: React.FC<FxVisualizerProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, ifxOn, effects.activeIfx, effects.delay.mix, effects.delay.time, effects.delay.feedback, effects.reverb.decay, effects.reverb.mix, effects.bitcrush.amount, effects.chorus.rate, effects.chorus.mix]);
+  }, [isPlaying, ifxOn, effects.activeIfx, effects.delay.mix, effects.delay.time, effects.delay.feedback, effects.reverb.decay, effects.reverb.mix, effects.masterFilter.type, effects.masterFilter.cutoff, effects.masterFilter.resonance, effects.chorus.rate, effects.chorus.mix]);
 
   const active = effects.activeIfx;
   const beatPulse = isPlaying && currentStep >= 0 ? (currentStep % 4 === 0 ? 1 : 0.55) : 0.3;
@@ -134,8 +155,10 @@ export const FxVisualizer: React.FC<FxVisualizerProps> = ({
         <span
           className={`w-1.5 h-1.5 rounded-full transition-transform ${
             ifxOn
-              ? active === 'bitcrush'
-                ? 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
+              ? active === 'filter'
+                ? effects.masterFilter.type === 'highpass'
+                  ? 'bg-sky-400 shadow-[0_0_6px_#38bdf8]'
+                  : 'bg-[#ff5500] shadow-[0_0_6px_#ff5500]'
                 : active === 'chorus'
                   ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
                   : 'bg-[#ff5500] shadow-[0_0_6px_#ff5500]'

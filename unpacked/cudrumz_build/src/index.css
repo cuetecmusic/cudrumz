@@ -4,6 +4,21 @@
   :root {
     --font-sans: 'DM Sans', sans-serif;
     --font-mono: 'IBM Plex Mono', monospace;
+
+    /* Default Classic Hardware Tokens */
+    --cu-stage-bg: #0b121d;
+    --cu-text-primary: #f4f4f5;
+    --cu-text-muted: rgba(186, 230, 253, 0.78);
+    --cu-text-subtle: #a1a1aa;
+    --cu-text-key: #e4e4e7;
+    --cu-divider: rgba(186, 230, 253, 0.14);
+    --cu-knob-cap: #232b38;
+    --cu-knob-inner: #181f2a;
+    --cu-knob-ring: rgba(191, 219, 254, 0.22);
+    --cu-knob-track: rgba(186, 218, 255, 0.16);
+    --cu-knob-white: #e4e4e7;
+    --cu-speaker-hole: #04070d;
+    --cu-speaker-rim: rgba(186, 218, 255, 0.16);
   }
 
   html,
@@ -40,7 +55,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Flagship Anodized Metallic Blue Groovebox Chassis */
+/* ========================================================================= */
+/* SKIN 1: CLASSIC (Flagship Anodized Metallic Blue Groovebox)               */
+/* ========================================================================= */
+.te-stage-bg {
+  background-color: var(--cu-stage-bg);
+}
+
 .te-chassis {
   background-color: #192d49;
   background-image:
@@ -66,8 +87,8 @@
     0 0 0 1px rgba(147, 197, 253, 0.2);
 }
 
-/* Precision Machined Dark Hardware Pocket */
-.te-well {
+.te-well,
+.te-rack {
   background: linear-gradient(180deg, #0b121e 0%, #070c15 100%);
   box-shadow:
     inset 0 2px 6px rgba(0, 0, 0, 0.88),
@@ -75,7 +96,6 @@
     0 1px 0 rgba(219, 234, 254, 0.12);
 }
 
-/* High-Contrast Smoked-Glass OLED Display */
 .te-oled {
   background: linear-gradient(180deg, #070b12 0%, #04070c 100%);
   box-shadow:
@@ -85,9 +105,9 @@
     0 1px 0 rgba(219, 234, 254, 0.1);
 }
 
-/* Machined Matte Keycap Button */
 .te-key {
   background: linear-gradient(180deg, #222d3d 0%, #161e2a 100%);
+  color: var(--cu-text-key);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     inset 0 -1px 0 rgba(0, 0, 0, 0.35),
@@ -103,9 +123,9 @@
   transform: translateY(0.5px);
 }
 
-/* Machined Sequencer Step Pad */
 .te-pad {
   background: linear-gradient(180deg, #212b3a 0%, #151c27 100%);
+  color: var(--cu-text-key);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     inset 0 -1px 0 rgba(0, 0, 0, 0.4),
@@ -113,7 +133,6 @@
     0 0 0 1px rgba(4, 8, 15, 0.92);
 }
 
-/* Recessed Corner Chassis Screw */
 .te-screw {
   background: radial-gradient(circle at 35% 35%, #37557e 0%, #122136 72%, #070d17 100%);
   box-shadow:
@@ -121,14 +140,147 @@
     0 1px 1px rgba(255, 255, 255, 0.1);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-  }
+.te-input-field {
+  background-color: #080e17;
+  border-color: rgba(186, 230, 253, 0.2);
+  color: #ffffff;
 }
 
-/* Force Widescreen hardware view regardless of how the phone is held */
+.te-overlay-scrim {
+  background-color: rgba(9, 16, 26, 0.95);
+}
+
+/* ========================================================================= */
+/* SKIN 2: CREAM & CHROME (Edles Weiß/Creme & Hochglanz Chrom)               */
+/* ========================================================================= */
+[data-skin="cream"] {
+  --cu-stage-bg: #17191e;
+  --cu-text-primary: #18202c;
+  --cu-text-muted: #475569;
+  --cu-text-subtle: #525d6d;
+  --cu-text-key: #1e293b;
+  --cu-divider: rgba(30, 41, 59, 0.16);
+  --cu-knob-cap: #e7ecf2;
+  --cu-knob-inner: #f8fafc;
+  --cu-knob-ring: rgba(71, 85, 105, 0.48);
+  --cu-knob-track: rgba(30, 41, 59, 0.18);
+  --cu-knob-white: #334155;
+  --cu-speaker-hole: #1f2937;
+  --cu-speaker-rim: rgba(255, 255, 255, 0.8);
+}
+
+[data-skin="cream"] .te-chassis {
+  background-color: #efe8da;
+  background-image:
+    radial-gradient(110% 60% at 50% 0%, rgba(255, 255, 255, 0.85) 0%, transparent 58%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(120, 110, 95, 0.025) 1px,
+      rgba(120, 110, 95, 0.025) 3px
+    ),
+    linear-gradient(
+      180deg,
+      #f8f4ec 0%,
+      #efe8db 42%,
+      #e5dccb 82%,
+      #dad0be 100%
+    );
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -2px 0 rgba(128, 134, 146, 0.55),
+    inset 0 0 0 2.5px #d4dbe4,
+    0 28px 70px -12px rgba(0, 0, 0, 0.85),
+    0 0 0 1.5px #8e98a8;
+}
+
+[data-skin="cream"] .te-well,
+[data-skin="cream"] .te-rack {
+  background: linear-gradient(180deg, #ddd6c9 0%, #d3cbbd 100%);
+  box-shadow:
+    inset 0 1.5px 4px rgba(72, 66, 56, 0.24),
+    inset 0 0 0 1px rgba(100, 116, 139, 0.26),
+    0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+[data-skin="cream"] .te-oled {
+  background: linear-gradient(180deg, #111620 0%, #090d14 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1.5px #adb8c7,
+    inset 0 3px 8px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-skin="cream"] .te-key {
+  background: linear-gradient(180deg, #ffffff 0%, #ece6db 65%, #dfd8cb 100%);
+  color: #18202c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.45),
+    0 1.5px 3px rgba(51, 65, 85, 0.22),
+    0 0 0 1px rgba(130, 140, 155, 0.55);
+}
+
+[data-skin="cream"] .te-key:active {
+  background: linear-gradient(180deg, #e2dcd0 0%, #f3efe6 100%);
+  box-shadow:
+    inset 0 1.5px 3px rgba(71, 85, 105, 0.32),
+    0 0 0 1px rgba(100, 116, 139, 0.6);
+  transform: translateY(0.5px);
+}
+
+[data-skin="cream"] .te-pad {
+  background: linear-gradient(180deg, #fbf9f4 0%, #e6dfd2 100%);
+  color: #1e293b;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.45),
+    0 2px 4px rgba(51, 65, 85, 0.22),
+    0 0 0 1px rgba(120, 130, 145, 0.55);
+}
+
+[data-skin="cream"] .te-screw {
+  background: radial-gradient(circle at 32% 32%, #ffffff 0%, #cbd5e1 40%, #64748b 82%, #e2e8f0 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(51, 65, 85, 0.45);
+}
+
+[data-skin="cream"] .te-input-field {
+  background-color: #ffffff;
+  border-color: rgba(100, 116, 139, 0.45);
+  color: #0f172a;
+}
+
+[data-skin="cream"] .te-overlay-scrim {
+  background-color: rgba(244, 239, 230, 0.96);
+}
+
+
+/* ========================================================================= */
+/* SKIN UTILITY CLASSES FOR CLEAN HIGH-CONTRAST TEXT & DIVIDERS              */
+/* ========================================================================= */
+.cu-text-primary {
+  color: var(--cu-text-primary);
+}
+.cu-text-muted {
+  color: var(--cu-text-muted);
+}
+.cu-text-subtle {
+  color: var(--cu-text-subtle);
+}
+.cu-divider-b {
+  border-bottom-color: var(--cu-divider);
+}
+.cu-divider-l {
+  border-left-color: var(--cu-divider);
+}
+
+/* ========================================================================= */
+/* RESPONSIVE CONTAINER-BASED WIDESCREEN ADAPTATION (PHONE / TABLET / PC)    */
+/* ========================================================================= */
 .cudrumz-stage {
   width: 100%;
   height: 100%;
@@ -136,6 +288,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  container-type: size;
+  container-name: deck;
 }
 
 @media (min-width: 1024px) {
@@ -144,7 +298,8 @@
   }
 }
 
-@media (orientation: portrait) and (max-width: 1023px) {
+@media (orientation: portrait) and (max-width: 1023px),
+  (orientation: portrait) and (pointer: coarse) and (max-width: 1180px) {
   .cudrumz-stage {
     width: 100dvh;
     height: 100dvw;
@@ -163,11 +318,161 @@
   padding-left: max(10px, env(safe-area-inset-left));
 }
 
-@media (orientation: portrait) and (max-width: 1023px) {
+@media (orientation: portrait) and (max-width: 1023px),
+  (orientation: portrait) and (pointer: coarse) and (max-width: 1180px) {
   .cudrumz-stage.is-android-app {
     padding-top: max(10px, env(safe-area-inset-right));
     padding-right: max(6px, env(safe-area-inset-bottom));
     padding-bottom: max(10px, env(safe-area-inset-left));
     padding-left: max(10px, env(safe-area-inset-top));
+  }
+}
+
+/* Adaptive Deck Tokens (scales across Phones, Tablets, and Desktops automatically) */
+.cudrumz-deck {
+  --deck-pad: 4px;
+  --deck-gap: 4px;
+  --deck-radius: 12px;
+  --deck-key-h: 15px;
+  --deck-util-h: 22px;
+  --deck-xy-mode-h: 18px;
+  --deck-pad-h: 30px;
+  --deck-knob-mini: 21px;
+  --deck-knob-xxs: 24px;
+  --deck-knob-inline: 23px;
+  --deck-knob-label: 7.5px;
+  --deck-knob-val: 7px;
+
+  padding: var(--deck-pad);
+  gap: var(--deck-gap);
+  border-radius: var(--deck-radius);
+}
+
+.cudrumz-deck-inner {
+  gap: var(--deck-gap);
+}
+
+.cu-key-h {
+  height: var(--deck-key-h);
+}
+
+.cu-util-h {
+  height: var(--deck-util-h);
+}
+
+.cu-xy-mode-h {
+  height: var(--deck-xy-mode-h);
+}
+
+.cu-pad-h {
+  height: var(--deck-pad-h);
+}
+
+.cu-knob-mini {
+  width: var(--deck-knob-mini);
+  height: var(--deck-knob-mini);
+}
+
+.cu-knob-xxs {
+  width: var(--deck-knob-xxs);
+  height: var(--deck-knob-xxs);
+}
+
+.cu-knob-inline {
+  width: var(--deck-knob-inline);
+  height: var(--deck-knob-inline);
+}
+
+.cu-knob-label {
+  font-size: var(--deck-knob-label);
+}
+
+.cu-knob-val {
+  font-size: var(--deck-knob-val);
+}
+
+/* Tier 2: Large Smartphone / Phablet (e.g. 844x390, 932x430) */
+@container deck (min-width: 780px) and (min-height: 400px) {
+  .cudrumz-deck {
+    --deck-pad: 6px;
+    --deck-gap: 5px;
+    --deck-key-h: 17px;
+    --deck-util-h: 24px;
+    --deck-xy-mode-h: 20px;
+    --deck-pad-h: 35px;
+    --deck-knob-mini: 23px;
+    --deck-knob-xxs: 26px;
+    --deck-knob-inline: 24px;
+    --deck-knob-label: 8px;
+    --deck-knob-val: 7.5px;
+  }
+}
+
+/* Tier 3: Tablet (Portrait-rotated 1024x768 / 1180x820 OR Landscape Tablet) */
+@container deck (min-width: 760px) and (min-height: 520px) {
+  .cudrumz-deck {
+    --deck-pad: 11px;
+    --deck-gap: 8px;
+    --deck-radius: 16px;
+    --deck-key-h: 19px;
+    --deck-util-h: 28px;
+    --deck-xy-mode-h: 24px;
+    --deck-pad-h: 45px;
+    --deck-knob-mini: 27px;
+    --deck-knob-xxs: 32px;
+    --deck-knob-inline: 26px;
+    --deck-knob-label: 9px;
+    --deck-knob-val: 8.5px;
+  }
+}
+
+/* Tier 4: Desktop & Large Studio Tablet Pro */
+@container deck (min-width: 1060px) and (min-height: 660px) {
+  .cudrumz-deck {
+    --deck-pad: 14px;
+    --deck-gap: 10px;
+    --deck-radius: 18px;
+    --deck-key-h: 20px;
+    --deck-util-h: 30px;
+    --deck-xy-mode-h: 25px;
+    --deck-pad-h: 52px;
+    --deck-knob-mini: 29px;
+    --deck-knob-xxs: 34px;
+    --deck-knob-inline: 27px;
+    --deck-knob-label: 9.5px;
+    --deck-knob-val: 8.5px;
+  }
+}
+
+/* Container-aware visibility helpers (works identically on rotated portrait tablets!) */
+.cu-show-tablet {
+  display: none;
+}
+.cu-hide-tablet {
+  display: inline;
+}
+.cu-show-speaker {
+  display: none;
+}
+
+@container deck (min-width: 760px) {
+  .cu-show-speaker {
+    display: flex;
+  }
+}
+
+@container deck (min-width: 920px) {
+  .cu-show-tablet {
+    display: inline;
+  }
+  .cu-hide-tablet {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }

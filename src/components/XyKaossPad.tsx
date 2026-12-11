@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { XyPadTarget } from '../audio/types';
+import { isStagePortraitRotated } from '../audio/viewport';
 
 interface XyKaossPadProps {
   target: XyPadTarget;
@@ -17,7 +18,9 @@ const TARGET_HINT: Record<XyPadTarget, string> = {
   masterFx: 'master cutoff / res',
   partFilter: 'part cutoff / res',
   delayFx: 'delay time / fdbk',
-  loopBitcrusher: 'bitcrusher · bits / mix',
+  loopHpFilter: 'hp filter · cut / res',
+  loopLpFilter: 'lp filter · cut / res',
+  loopDualFilter: 'hp + lp · cut / res',
   loopFlanger: 'flanger · rate / fdbk',
   loopReverb: 'reverb · wash / size',
   loopFlangerReverb: 'flanger + reverb · xy',
@@ -50,9 +53,7 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
     const el = padRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const isRotated =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(orientation: portrait) and (max-width: 1023px)').matches;
+    const isRotated = isStagePortraitRotated();
     const nx = isRotated
       ? Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
       : Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
@@ -95,9 +96,11 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
     }
   };
 
-  const isFlanger = target === 'loopFlanger' || target === 'loopFlangerReverb';
+  const isFlanger =
+    target === 'loopFlanger' || target === 'loopFlangerReverb' || target === 'loopHpFilter';
   const isReverb = target === 'loopReverb';
-  const isBitcrusher = target === 'loopBitcrusher';
+  const isLoopFilter =
+    target === 'loopHpFilter' || target === 'loopLpFilter' || target === 'loopDualFilter';
 
   const lineClass = isFlanger
     ? 'bg-sky-400/50'
@@ -135,7 +138,7 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
             ? 'ring-1 ring-sky-400/45'
             : isReverb
               ? 'ring-1 ring-emerald-400/45'
-              : isBitcrusher
+              : isLoopFilter
                 ? 'ring-1 ring-[#ff5500]/55'
                 : ''
         } ${compact ? '' : 'min-h-[120px]'}`}
@@ -153,7 +156,7 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
         <div className="absolute inset-y-0 left-1/2 w-px bg-sky-200/[0.06] pointer-events-none" />
         <div className="absolute inset-x-0 top-1/2 h-px bg-sky-200/[0.06] pointer-events-none" />
 
-        {(isTouching || hold || isBitcrusher || isFlanger || isReverb) && (
+        {(isTouching || hold || isLoopFilter || isFlanger || isReverb) && (
           <>
             <div
               className={`absolute top-0 bottom-0 w-px pointer-events-none ${lineClass}`}
@@ -173,7 +176,13 @@ export const XyKaossPad: React.FC<XyKaossPadProps> = ({
         <div className="absolute top-1 left-1.5 right-1.5 flex items-center justify-between text-[8px] font-mono-tech pointer-events-none">
           <span
             className={`truncate ${
-              isFlanger ? 'text-sky-300' : isReverb ? 'text-emerald-300' : 'text-sky-200/75'
+              isFlanger
+                ? 'text-sky-300'
+                : isReverb
+                  ? 'text-emerald-300'
+                  : isLoopFilter
+                    ? 'text-[#ff7a33]'
+                    : 'text-sky-200/75'
             }`}
           >
             {TARGET_HINT[target]}
