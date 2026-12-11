@@ -45,9 +45,7 @@ jobs:
           echo '{"appId":"com.cuetecmusic.cudrumz","appName":"Cudrumz","webDir":"dist"}' > capacitor.config.json
 
       - name: Set Android asset base path
-        run: |
-          sed -i "s|base: '/cudrumz/',|base: './',|" vite.config.t
-          s
+        run: sed -i "s|base: '/cudrumz/',|base: './',|" vite.config.ts
       - name: Build web app
         run: npm run build
 
