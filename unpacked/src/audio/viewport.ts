@@ -1,4 +1,4 @@
-export const PORTRAIT_ROTATION_MEDIA_QUERY =
+const PORTRAIT_ROTATION_MEDIA_QUERY =
   '(orientation: portrait) and (max-width: 1023px), (orientation: portrait) and (pointer: coarse) and (max-width: 1180px)';
 
 export function isStagePortraitRotated(): boolean {

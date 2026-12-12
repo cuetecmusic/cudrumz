@@ -46,10 +46,6 @@
   }
 }
 
-.font-display {
-  font-family: var(--font-sans);
-}
-
 .font-mono-tech {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -331,17 +327,19 @@
 /* Adaptive Deck Tokens (scales across Phones, Tablets, and Desktops automatically) */
 .cudrumz-deck {
   --deck-pad: 4px;
-  --deck-gap: 4px;
+  --deck-gap: 3px;
   --deck-radius: 12px;
-  --deck-key-h: 15px;
+  --deck-key-h: 14px;
   --deck-util-h: 22px;
   --deck-xy-mode-h: 18px;
-  --deck-pad-h: 30px;
-  --deck-knob-mini: 21px;
-  --deck-knob-xxs: 24px;
-  --deck-knob-inline: 23px;
-  --deck-knob-label: 7.5px;
-  --deck-knob-val: 7px;
+  --deck-inst-pad-h: 40px;
+  --deck-ms-h: 15px;
+  --deck-pad-h: 33px;
+  --deck-knob-mini: 19px;
+  --deck-knob-xxs: 22px;
+  --deck-knob-inline: 22px;
+  --deck-knob-label: 7px;
+  --deck-knob-val: 6.5px;
 
   padding: var(--deck-pad);
   gap: var(--deck-gap);
@@ -362,6 +360,14 @@
 
 .cu-xy-mode-h {
   height: var(--deck-xy-mode-h);
+}
+
+.cu-inst-pad-h {
+  height: var(--deck-inst-pad-h);
+}
+
+.cu-ms-h {
+  height: var(--deck-ms-h);
 }
 
 .cu-pad-h {
@@ -392,55 +398,61 @@
 }
 
 /* Tier 2: Large Smartphone / Phablet (e.g. 844x390, 932x430) */
-@container deck (min-width: 780px) and (min-height: 400px) {
+@container deck (min-width: 740px) and (min-height: 380px) {
   .cudrumz-deck {
     --deck-pad: 6px;
-    --deck-gap: 5px;
-    --deck-key-h: 17px;
+    --deck-gap: 4px;
+    --deck-key-h: 16px;
     --deck-util-h: 24px;
     --deck-xy-mode-h: 20px;
-    --deck-pad-h: 35px;
-    --deck-knob-mini: 23px;
-    --deck-knob-xxs: 26px;
+    --deck-inst-pad-h: 48px;
+    --deck-ms-h: 18px;
+    --deck-pad-h: 38px;
+    --deck-knob-mini: 21px;
+    --deck-knob-xxs: 24px;
     --deck-knob-inline: 24px;
-    --deck-knob-label: 8px;
-    --deck-knob-val: 7.5px;
+    --deck-knob-label: 7.5px;
+    --deck-knob-val: 7px;
   }
 }
 
 /* Tier 3: Tablet (Portrait-rotated 1024x768 / 1180x820 OR Landscape Tablet) */
 @container deck (min-width: 760px) and (min-height: 520px) {
   .cudrumz-deck {
-    --deck-pad: 11px;
-    --deck-gap: 8px;
+    --deck-pad: 10px;
+    --deck-gap: 7px;
     --deck-radius: 16px;
-    --deck-key-h: 19px;
+    --deck-key-h: 18px;
     --deck-util-h: 28px;
     --deck-xy-mode-h: 24px;
-    --deck-pad-h: 45px;
-    --deck-knob-mini: 27px;
-    --deck-knob-xxs: 32px;
+    --deck-inst-pad-h: 62px;
+    --deck-ms-h: 21px;
+    --deck-pad-h: 52px;
+    --deck-knob-mini: 24px;
+    --deck-knob-xxs: 28px;
     --deck-knob-inline: 26px;
-    --deck-knob-label: 9px;
-    --deck-knob-val: 8.5px;
+    --deck-knob-label: 8.5px;
+    --deck-knob-val: 8px;
   }
 }
 
 /* Tier 4: Desktop & Large Studio Tablet Pro */
 @container deck (min-width: 1060px) and (min-height: 660px) {
   .cudrumz-deck {
-    --deck-pad: 14px;
-    --deck-gap: 10px;
+    --deck-pad: 13px;
+    --deck-gap: 9px;
     --deck-radius: 18px;
-    --deck-key-h: 20px;
+    --deck-key-h: 19px;
     --deck-util-h: 30px;
     --deck-xy-mode-h: 25px;
-    --deck-pad-h: 52px;
-    --deck-knob-mini: 29px;
-    --deck-knob-xxs: 34px;
+    --deck-inst-pad-h: 72px;
+    --deck-ms-h: 24px;
+    --deck-pad-h: 60px;
+    --deck-knob-mini: 25px;
+    --deck-knob-xxs: 30px;
     --deck-knob-inline: 27px;
-    --deck-knob-label: 9.5px;
-    --deck-knob-val: 8.5px;
+    --deck-knob-label: 9px;
+    --deck-knob-val: 8px;
   }
 }
 
@@ -455,7 +467,7 @@
   display: none;
 }
 
-@container deck (min-width: 760px) {
+@container deck (min-width: 860px) {
   .cu-show-speaker {
     display: flex;
   }

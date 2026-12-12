@@ -1,6 +1,82 @@
 import { buildSampleBank } from './sampleBank';
-import { DrumPart, EffectsState, LoopFxState, PatternState } from './types';
+import { DrumPart, EffectsState, LoopFxState, PatternState, RecordedTake } from './types';
 import { encodeStereoPcmWav } from './wavEncode';
+
+const RECORDER_PROCESSOR_CODE = `
+class MasterRecorderProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.recording = false;
+    this.startFrame = 0;
+    this.stopFrame = Infinity;
+    this.chunksL = [];
+    this.chunksR = [];
+    this.port.onmessage = (e) => {
+      const msg = e.data;
+      if (!msg) return;
+      if (msg.cmd === 'arm') {
+        this.recording = true;
+        this.startFrame = msg.startFrame;
+        this.stopFrame = Infinity;
+        this.chunksL = [];
+        this.chunksR = [];
+      } else if (msg.cmd === 'stopAt') {
+        this.stopFrame = msg.stopFrame;
+      } else if (msg.cmd === 'cancel') {
+        this.recording = false;
+        this.stopFrame = Infinity;
+        this.chunksL = [];
+        this.chunksR = [];
+      }
+    };
+  }
+  process(inputs) {
+    if (!this.recording) return true;
+    const input = inputs[0];
+    if (!input || input.length === 0) return true;
+    const inL = input[0];
+    if (!inL) return true;
+    const inR = input[1] || inL;
+    const blockLen = inL.length;
+    const blockStart = currentFrame;
+    const blockEnd = blockStart + blockLen;
+    if (blockEnd <= this.startFrame) {
+      return true;
+    }
+    const sliceFrom = Math.max(0, this.startFrame - blockStart);
+    const sliceTo = Math.min(blockLen, this.stopFrame - blockStart);
+    if (sliceTo > sliceFrom) {
+      this.chunksL.push(inL.slice(sliceFrom, sliceTo));
+      this.chunksR.push(inR.slice(sliceFrom, sliceTo));
+    }
+    if (blockEnd >= this.stopFrame) {
+      this.recording = false;
+      this.stopFrame = Infinity;
+      const chunksL = this.chunksL;
+      const chunksR = this.chunksR;
+      this.chunksL = [];
+      this.chunksR = [];
+      this.port.postMessage({ type: 'complete', chunksL, chunksR });
+    }
+    return true;
+  }
+}
+registerProcessor('cudrumz-master-recorder', MasterRecorderProcessor);
+`;
+
+function mergeFloatChunks(chunks: Float32Array[]): Float32Array {
+  let total = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    total += chunks[i].length;
+  }
+  const out = new Float32Array(total);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    out.set(chunks[i], offset);
+    offset += chunks[i].length;
+  }
+  return out;
+}
 
 const DEFAULT_LOOP_FX: LoopFxState = {
   hpFilter: false,
@@ -9,12 +85,16 @@ const DEFAULT_LOOP_FX: LoopFxState = {
   lpCutoff: 1100,
   filterResonance: 2.8,
   stutter: 'none',
-  tapeStop: false,
+  delay: false,
   flanger: false,
   reverb: false,
 };
 
 const MAX_ACTIVE_VOICES = 24;
+
+function finiteOr(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
 
 function seededUnit(a: number, b: number, c: number): number {
   let x = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
@@ -116,7 +196,15 @@ export class ElectribeAudioEngine {
   private loopLpNode!: BiquadFilterNode;
   private loopLpWet!: GainNode;
 
-  private perfGateGain!: GainNode;
+  // Live Master Loop Delay (pre-allocated, artifact-free slew & bandpass-damped feedback)
+  private loopDelayInput!: GainNode;
+  private loopDelayDry!: GainNode;
+  private loopDelayNode!: DelayNode;
+  private loopDelayHp!: BiquadFilterNode;
+  private loopDelayDamp!: BiquadFilterNode;
+  private loopDelayFeedback!: GainNode;
+  private loopDelayWet!: GainNode;
+
   private masterCompressor!: DynamicsCompressorNode;
   private masterGain!: GainNode;
   public analyser: AnalyserNode | null = null;
@@ -143,8 +231,29 @@ export class ElectribeAudioEngine {
   private loopFxXy = { x: 0.5, y: 0.65 };
   private stutterAnchorStep = 0;
   private stutterTick = 0;
-  private tapeStopStartTime: number | null = null;
-  private tapeStoppedSilent = false;
+
+  // Live Master Resampling Recorder state
+  private recorderNode: AudioWorkletNode | null = null;
+  private recorderFallbackNode: ScriptProcessorNode | null = null;
+  private recorderInitPromise: Promise<void> | null = null;
+  private recordSessionId = 0;
+  private recordActive = false;
+  private recordStopping = false;
+  private recordStartFrame = 0;
+  private recordStopFrame = Infinity;
+  private recordTargetSteps = 16;
+  private recordStepsDone = 0;
+  private recordMeta: { patternName: string; bpm: number; stepCount: number } | null = null;
+  private recordTimers = new Set<number>();
+  private recordCallbacks: {
+    onStep: (step: number) => void;
+    onCountInBeat: (beat: number) => void;
+    onRecordStart: () => void;
+    onComplete: (take: RecordedTake) => void;
+    onCancel: () => void;
+  } | null = null;
+  private fallbackChunksL: Float32Array[] = [];
+  private fallbackChunksR: Float32Array[] = [];
 
   private getDriveCurve(amount: number): Float32Array<ArrayBuffer> {
     const bucket = Math.max(0, Math.min(50, Math.round(amount * 50)));
@@ -267,8 +376,22 @@ export class ElectribeAudioEngine {
     this.loopLpWet = ctx.createGain();
     this.loopLpWet.gain.value = 0;
 
-    this.perfGateGain = ctx.createGain();
-    this.perfGateGain.gain.value = 1;
+    // Live Master Loop Delay (warm bandpass feedback loop + slew-limited time for zero artifacts)
+    this.loopDelayInput = ctx.createGain();
+    this.loopDelayDry = ctx.createGain();
+    this.loopDelayDry.gain.value = 1;
+    this.loopDelayNode = ctx.createDelay(1.0);
+    this.loopDelayNode.delayTime.value = 0.28;
+    this.loopDelayHp = ctx.createBiquadFilter();
+    this.loopDelayHp.type = 'highpass';
+    this.loopDelayHp.frequency.value = 140;
+    this.loopDelayDamp = ctx.createBiquadFilter();
+    this.loopDelayDamp.type = 'lowpass';
+    this.loopDelayDamp.frequency.value = 3600;
+    this.loopDelayFeedback = ctx.createGain();
+    this.loopDelayFeedback.gain.value = 0;
+    this.loopDelayWet = ctx.createGain();
+    this.loopDelayWet.gain.value = 0;
 
     this.masterCompressor = ctx.createDynamicsCompressor();
     this.masterCompressor.threshold.value = -10;
@@ -313,9 +436,19 @@ export class ElectribeAudioEngine {
     this.loopLpInput.connect(this.loopLpNode);
     this.loopLpNode.connect(this.loopLpWet);
 
-    this.loopLpDry.connect(this.perfGateGain);
-    this.loopLpWet.connect(this.perfGateGain);
-    this.perfGateGain.connect(this.masterCompressor);
+    this.loopLpDry.connect(this.loopDelayInput);
+    this.loopLpWet.connect(this.loopDelayInput);
+
+    this.loopDelayInput.connect(this.loopDelayDry);
+    this.loopDelayInput.connect(this.loopDelayNode);
+    this.loopDelayNode.connect(this.loopDelayHp);
+    this.loopDelayHp.connect(this.loopDelayDamp);
+    this.loopDelayDamp.connect(this.loopDelayFeedback);
+    this.loopDelayFeedback.connect(this.loopDelayNode);
+    this.loopDelayDamp.connect(this.loopDelayWet);
+
+    this.loopDelayDry.connect(this.masterCompressor);
+    this.loopDelayWet.connect(this.masterCompressor);
     this.masterCompressor.connect(this.masterGain);
     this.masterGain.connect(this.analyser);
     this.analyser.connect(ctx.destination);
@@ -328,9 +461,9 @@ export class ElectribeAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    const safeTime = Math.max(0.02, Math.min(1.4, Number.isFinite(effects.delay.time) ? effects.delay.time : 0.28));
-    const safeFeedback = Math.max(0, Math.min(0.84, Number.isFinite(effects.delay.feedback) ? effects.delay.feedback : 0.3));
-    const safeDelayMix = Math.max(0, Math.min(1, Number.isFinite(effects.delay.mix) ? effects.delay.mix : 0));
+    const safeTime = Math.max(0.02, Math.min(1.4, finiteOr(effects.delay.time, 0.28)));
+    const safeFeedback = Math.max(0, Math.min(0.84, finiteOr(effects.delay.feedback, 0.3)));
+    const safeDelayMix = Math.max(0, Math.min(1, finiteOr(effects.delay.mix, 0)));
 
     this.delayNode.delayTime.setTargetAtTime(safeTime, now, 0.025);
     this.delayFeedback.gain.setTargetAtTime(effects.delay.enabled ? safeFeedback : 0, now, 0.025);
@@ -339,35 +472,35 @@ export class ElectribeAudioEngine {
     this.applyReverbParams(effects);
 
     this.chorusLfo.frequency.setTargetAtTime(
-      Math.max(0.1, Math.min(10, effects.chorus.rate)),
+      Math.max(0.1, Math.min(10, finiteOr(effects.chorus.rate, 1.4))),
       now,
       0.025
     );
     this.chorusLfoGain.gain.setTargetAtTime(
-      effects.chorus.enabled ? Math.max(0, Math.min(1, effects.chorus.depth)) * 0.008 : 0,
+      effects.chorus.enabled ? Math.max(0, Math.min(1, finiteOr(effects.chorus.depth, 0.45))) * 0.008 : 0,
       now,
       0.025
     );
     this.chorusWet.gain.setTargetAtTime(
-      effects.chorus.enabled ? Math.max(0, Math.min(1, effects.chorus.mix)) : 0,
+      effects.chorus.enabled ? Math.max(0, Math.min(1, finiteOr(effects.chorus.mix, 0))) : 0,
       now,
       0.025
     );
 
-    this.masterFilter.type = effects.masterFilter.type;
+    this.masterFilter.type = effects.masterFilter.type === 'highpass' ? 'highpass' : 'lowpass';
     this.masterFilter.frequency.setTargetAtTime(
-      Math.max(40, Math.min(18500, effects.masterFilter.cutoff)),
+      Math.max(40, Math.min(18500, finiteOr(effects.masterFilter.cutoff, 17500))),
       now,
       0.018
     );
     this.masterFilter.Q.setTargetAtTime(
-      Math.max(0.5, Math.min(14, effects.masterFilter.resonance)),
+      Math.max(0.5, Math.min(14, finiteOr(effects.masterFilter.resonance, 1))),
       now,
       0.018
     );
 
     this.masterGain.gain.setTargetAtTime(
-      Math.max(0, Math.min(1.1, effects.masterVolume)),
+      Math.max(0, Math.min(1.1, finiteOr(effects.masterVolume, 0.85))),
       now,
       0.018
     );
@@ -490,10 +623,34 @@ export class ElectribeAudioEngine {
     }
   }
 
+  private applyLoopDelayParams(engaging = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const x = Math.max(0, Math.min(1, finiteOr(this.loopFxXy.x, 0.5)));
+    const y = Math.max(0, Math.min(1, finiteOr(this.loopFxXy.y, 0.5)));
+
+    // Safe musical delay range (90ms - 580ms) prevents short comb artifacts;
+    // capped feedback (<= 0.72) and 95ms delay-time slew prevent zipper clicks & self-oscillation.
+    const targetDelayTime = 0.09 + x * 0.49;
+    const targetFeedback = Math.min(0.72, 0.14 + y * 0.58);
+    const targetWet = Math.min(0.68, 0.24 + y * 0.44);
+
+    if (this.loopFx.delay) {
+      this.loopDelayNode.delayTime.setTargetAtTime(targetDelayTime, now, engaging ? 0.02 : 0.095);
+      this.loopDelayFeedback.gain.setTargetAtTime(targetFeedback, now, 0.024);
+      this.loopDelayDry.gain.setTargetAtTime(1, now, 0.02);
+      this.loopDelayWet.gain.setTargetAtTime(targetWet, now, 0.022);
+    } else {
+      this.loopDelayFeedback.gain.setTargetAtTime(0, now, 0.022);
+      this.loopDelayWet.gain.setTargetAtTime(0, now, 0.022);
+      this.loopDelayDry.gain.setTargetAtTime(1, now, 0.02);
+    }
+  }
+
   public setLoopFxXy(x: number, y: number) {
     this.loopFxXy = {
-      x: Math.max(0, Math.min(1, x)),
-      y: Math.max(0, Math.min(1, y)),
+      x: Math.max(0, Math.min(1, finiteOr(x, 0.5))),
+      y: Math.max(0, Math.min(1, finiteOr(y, 0.5))),
     };
     if (this.loopFx.hpFilter) {
       this.loopFx.hpCutoff = Math.round(60 * Math.pow(6500 / 60, this.loopFxXy.x));
@@ -506,6 +663,9 @@ export class ElectribeAudioEngine {
     if (!this.ctx) return;
     if (this.loopFx.hpFilter || this.loopFx.lpFilter) {
       this.applyLoopFilterParams();
+    }
+    if (this.loopFx.delay) {
+      this.applyLoopDelayParams(false);
     }
     if (this.loopFx.flanger) {
       this.applyFlangerParams();
@@ -529,7 +689,6 @@ export class ElectribeAudioEngine {
     }
 
     if (!this.ctx) return;
-    const now = this.ctx.currentTime;
 
     if (
       prev.hpFilter !== next.hpFilter ||
@@ -540,40 +699,45 @@ export class ElectribeAudioEngine {
     ) {
       this.applyLoopFilterParams();
     }
+    if (prev.delay !== next.delay) {
+      this.applyLoopDelayParams(!prev.delay && next.delay);
+    }
     if (prev.flanger !== next.flanger) {
       this.applyFlangerParams();
     }
     if (prev.reverb !== next.reverb && this.patternRef) {
       this.applyReverbParams(this.patternRef.effects);
     }
-
-    // Handle Tape Stop engage / release smoothly
-    if (!prev.tapeStop && next.tapeStop) {
-      this.tapeStopStartTime = now;
-      this.tapeStoppedSilent = false;
-      for (const v of this.activeVoices) {
-        v.src.playbackRate.setTargetAtTime(Math.max(0.12, v.baseRate * 0.25), now, 0.14);
-      }
-    } else if (prev.tapeStop && !next.tapeStop) {
-      this.tapeStopStartTime = null;
-      this.tapeStoppedSilent = false;
-      this.perfGateGain.gain.cancelScheduledValues(now);
-      this.perfGateGain.gain.setTargetAtTime(1.0, now, 0.008);
-      for (const v of this.activeVoices) {
-        v.src.playbackRate.setTargetAtTime(v.baseRate, now, 0.03);
-      }
-      if (this.isPlaying && this.nextStepTime > now + 0.12) {
-        this.nextStepTime = now + 0.015;
-      }
-    }
   }
 
-  public async registerCustomSample(id: string, arrayBuffer: ArrayBuffer): Promise<void> {
+  public isContextRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  public async registerCustomSample(
+    id: string,
+    arrayBuffer: ArrayBuffer,
+    effects?: EffectsState
+  ): Promise<void> {
     if (!this.ctx) {
-      throw new Error('Audio engine not initialized yet');
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+      this.samples = buildSampleBank(this.ctx);
+      if (effects) {
+        this.buildMasterGraph(effects);
+      }
     }
-    const decoded = await this.ctx.decodeAudioData(arrayBuffer);
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    const decoded = await this.ctx.decodeAudioData(arrayBuffer.slice(0));
     this.samples.set(id, decoded);
+  }
+
+  public getSampleDuration(sampleId: string): number | null {
+    return this.samples.get(sampleId)?.duration ?? null;
   }
 
   private chokeVoicesForPart(partId: number, when: number) {
@@ -621,36 +785,31 @@ export class ElectribeAudioEngine {
 
     const ctx = this.ctx;
     const when = Math.max(ctx.currentTime, time ?? ctx.currentTime);
-    const totalPitch = Math.max(-24, Math.min(24, part.pitch + pitchOffset));
+    const totalPitch = Math.max(-24, Math.min(24, finiteOr(part.pitch, 0) + finiteOr(pitchOffset, 0)));
     const rate = Math.pow(2, totalPitch / 12);
 
     this.chokeVoicesForPart(part.id, when);
 
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-
-    let initialRate = rate;
-    if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
-      const elapsed = Math.max(0, when - this.tapeStopStartTime);
-      const progress = Math.min(1, elapsed / 0.48);
-      initialRate = Math.max(0.14, rate * (1 - 0.72 * progress));
-    }
-    src.playbackRate.setValueAtTime(initialRate, when);
+    src.playbackRate.setValueAtTime(rate, when);
 
     let shaper: WaveShaperNode | null = null;
     let voiceOut: AudioNode = src;
-    if (part.drive > 0.02) {
+    const safeDrive = Math.max(0, Math.min(1, finiteOr(part.drive, 0)));
+    if (safeDrive > 0.02) {
       shaper = ctx.createWaveShaper();
-      shaper.curve = this.getDriveCurve(part.drive);
+      shaper.curve = this.getDriveCurve(safeDrive);
       src.connect(shaper);
       voiceOut = shaper;
     }
 
-    // Per-part Multimode Filter + Filter EG Int sweep
+    // Per-part Lowpass Filter + Filter EG Int sweep
     const filter = ctx.createBiquadFilter();
-    filter.type = part.filter.type;
-    const baseCut = Math.max(60, Math.min(18000, part.filter.cutoff));
-    const egInt = part.filter.egInt ?? 0;
+    filter.type = 'lowpass';
+    const baseCut = Math.max(60, Math.min(18000, finiteOr(part.filter?.cutoff, 14000)));
+    const egInt = Math.max(-1, Math.min(1, finiteOr(part.filter?.egInt, 0)));
+    const safeDecay = Math.max(0.05, Math.min(1, finiteOr(part.decay, 0.85)));
 
     const startFreq =
       Math.abs(egInt) > 0.04
@@ -659,81 +818,101 @@ export class ElectribeAudioEngine {
 
     if (Math.abs(egInt) > 0.04) {
       filter.frequency.setValueAtTime(startFreq, when);
-      filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + part.decay * 0.25);
+      filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + safeDecay * 0.25);
     } else {
       filter.frequency.setValueAtTime(baseCut, when);
     }
-    filter.Q.setValueAtTime(Math.max(0.5, Math.min(14, part.filter.resonance)), when);
+    filter.Q.setValueAtTime(Math.max(0.5, Math.min(14, finiteOr(part.filter?.resonance, 1))), when);
     voiceOut.connect(filter);
 
     // Optional LFO Modulation on Cutoff or Pitch (bounded to prevent negative frequency pops)
     let lfo: OscillatorNode | null = null;
     let lfoGain: GainNode | null = null;
-    if (part.modulation && part.modulation.depth > 0.03) {
+    const modDepth = Math.max(0, Math.min(1, finiteOr(part.modulation?.depth, 0)));
+    const modSpeed = Math.max(0.2, Math.min(20, finiteOr(part.modulation?.speed, 4)));
+    if (part.modulation && modDepth > 0.03) {
       lfo = ctx.createOscillator();
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(Math.max(0.2, Math.min(20, part.modulation.speed)), when);
+      lfo.frequency.setValueAtTime(modSpeed, when);
       lfoGain = ctx.createGain();
       if (part.modulation.dest === 'pitch') {
-        lfoGain.gain.setValueAtTime(part.modulation.depth * 320, when);
+        lfoGain.gain.setValueAtTime(modDepth * 320, when);
         lfo.connect(lfoGain);
         lfoGain.connect(src.detune);
       } else {
         const safeModBase = Math.min(startFreq, baseCut);
-        lfoGain.gain.setValueAtTime(part.modulation.depth * safeModBase * 0.42, when);
+        lfoGain.gain.setValueAtTime(modDepth * safeModBase * 0.42, when);
         lfo.connect(lfoGain);
         lfoGain.connect(filter.frequency);
       }
       lfo.start(when);
     }
 
-    // Click-free Attack + Decay Amp Envelope (strictly monotonic automation timestamps)
+    // Click-free Attack + Decay + Trim Amp Envelope (strictly monotonic timestamps)
+    const startNorm = Math.max(0, Math.min(0.95, finiteOr(part.sampleStart, 0)));
+    const endNorm = Math.max(startNorm + 0.04, Math.min(1, finiteOr(part.sampleEnd, 1)));
+    const trimOffsetSec = buffer.duration * startNorm;
+    const safeSpanSec = Math.max(
+      0.02,
+      Math.min(buffer.duration - trimOffsetSec, buffer.duration * (endNorm - startNorm))
+    );
+
     const envGain = ctx.createGain();
-    const velBoost = (accent ? 1.18 : 0.92) * velocityScale;
-    const targetGain = Math.max(0.001, Math.min(1.3, part.level * velBoost));
-    const maxDur = buffer.duration / Math.max(0.2, initialRate);
-    const attackSec = Math.min(maxDur * 0.45, Math.max(0.0015, (part.attack ?? 0) * 0.09));
-    const decayTime = Math.max(0.04, maxDur * Math.pow(part.decay, 1.35));
-    const stopAt = when + Math.max(attackSec + 0.025, Math.min(maxDur + 0.02, decayTime + 0.04));
+    const safeVelScale = Math.max(0.1, Math.min(2, finiteOr(velocityScale, 1)));
+    const velBoost = (accent ? 1.18 : 0.92) * safeVelScale;
+    const safeLevel = Math.max(0, Math.min(1.2, finiteOr(part.level, 0.8)));
+    const targetGain = Math.max(0.001, Math.min(1.3, safeLevel * velBoost));
+    const maxDur = Math.max(0.02, safeSpanSec / Math.max(0.2, rate));
+    const minAttack = startNorm > 0.005 ? 0.0035 : 0.0015;
+    const safeAttack = Math.max(0, Math.min(1, finiteOr(part.attack, 0)));
+    const attackSec = Math.min(maxDur * 0.4, Math.max(minAttack, safeAttack * 0.09));
+    const decayTime = Math.max(0.03, maxDur * Math.pow(safeDecay, 1.35));
+    const voiceLen = Math.max(attackSec + 0.015, Math.min(maxDur, decayTime + 0.02));
+    const stopAt = when + voiceLen;
     const peakAt = when + attackSec;
-    const fadeOutStart = Math.max(peakAt + 0.008, stopAt - 0.006);
+    const fadeOutStart = Math.max(peakAt + 0.005, stopAt - 0.007);
 
     envGain.gain.setValueAtTime(0.0001, when);
     envGain.gain.linearRampToValueAtTime(targetGain, peakAt);
 
-    if (part.decay < 0.96 && fadeOutStart > peakAt + 0.012) {
+    if (safeDecay < 0.96 && fadeOutStart > peakAt + 0.012) {
       const expEnd = Math.max(peakAt + 0.01, Math.min(fadeOutStart, when + decayTime));
       envGain.gain.exponentialRampToValueAtTime(0.0015, expEnd);
+    } else if (endNorm < 0.999 && fadeOutStart > peakAt + 0.004) {
+      envGain.gain.setValueAtTime(targetGain, fadeOutStart);
     }
-    envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.0015);
+    envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.001);
 
     filter.connect(envGain);
 
     const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, part.pan)), when);
+    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, finiteOr(part.pan, 0))), when);
     envGain.connect(panner);
     panner.connect(this.dryBus);
 
     // Per-part IFX / MFX sends (reuse a single send only when non-zero)
     const sendNodes: GainNode[] = [];
     const fxScale = part.ifxOn ? 1 : 0.25;
-    if (part.delaySend * fxScale > 0.01) {
+    const dSendAmt = Math.max(0, Math.min(1, finiteOr(part.delaySend, 0))) * fxScale;
+    const rSendAmt = Math.max(0, Math.min(1, finiteOr(part.reverbSend, 0))) * fxScale;
+    const cBaseAmt = Math.max(Math.max(0, Math.min(1, finiteOr(part.chorusSend, 0))), part.ifxOn ? 0.55 : 0);
+    if (dSendAmt > 0.01) {
       const dSend = ctx.createGain();
-      dSend.gain.setValueAtTime(part.delaySend * fxScale, when);
+      dSend.gain.setValueAtTime(dSendAmt, when);
       panner.connect(dSend);
       dSend.connect(this.delayInput);
       sendNodes.push(dSend);
     }
-    if (part.reverbSend * fxScale > 0.01) {
+    if (rSendAmt > 0.01) {
       const rSend = ctx.createGain();
-      rSend.gain.setValueAtTime(part.reverbSend * fxScale, when);
+      rSend.gain.setValueAtTime(rSendAmt, when);
       panner.connect(rSend);
       rSend.connect(this.reverbInput);
       sendNodes.push(rSend);
     }
-    if (part.chorusSend * fxScale > 0.01) {
+    if (cBaseAmt * fxScale > 0.01) {
       const cSend = ctx.createGain();
-      cSend.gain.setValueAtTime(part.chorusSend * fxScale, when);
+      cSend.gain.setValueAtTime(cBaseAmt * fxScale, when);
       panner.connect(cSend);
       cSend.connect(this.chorusInput);
       sendNodes.push(cSend);
@@ -769,7 +948,7 @@ export class ElectribeAudioEngine {
       cleanup();
     };
 
-    src.start(when);
+    src.start(when, trimOffsetSec);
     src.stop(stopAt);
     if (lfo) lfo.stop(stopAt);
   }
@@ -780,6 +959,239 @@ export class ElectribeAudioEngine {
       this.lastEffectsRef = pattern.effects;
       this.updateEffects(pattern.effects);
     }
+  }
+
+  private clearRecordTimers() {
+    for (const tid of this.recordTimers) {
+      clearTimeout(tid);
+    }
+    this.recordTimers.clear();
+  }
+
+  private triggerCountInClick(when: number, isDownbeat: boolean) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = isDownbeat ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isDownbeat ? 1320 : 880, when);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(isDownbeat ? 0.26 : 0.18, when + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + (isDownbeat ? 0.065 : 0.048));
+    osc.connect(g);
+    // Route directly to ctx.destination so Count-In metronome is never captured by master recorder
+    g.connect(ctx.destination);
+    osc.start(when);
+    osc.stop(when + 0.075);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        g.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }
+
+  private async ensureRecorderTap(): Promise<void> {
+    if (!this.ctx || !this.analyser) return;
+    if (this.recorderNode || this.recorderFallbackNode) return;
+    if (this.recorderInitPromise) return this.recorderInitPromise;
+
+    this.recorderInitPromise = (async () => {
+      if (!this.ctx || !this.analyser) return;
+      const ctx = this.ctx;
+
+      const sink = ctx.createGain();
+      sink.gain.value = 0;
+      sink.connect(ctx.destination);
+
+      if (typeof AudioWorkletNode !== 'undefined' && ctx.audioWorklet) {
+        try {
+          const blob = new Blob([RECORDER_PROCESSOR_CODE], { type: 'application/javascript' });
+          const url = URL.createObjectURL(blob);
+          try {
+            await ctx.audioWorklet.addModule(url);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+          const node = new AudioWorkletNode(ctx, 'cudrumz-master-recorder', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+            channelCount: 2,
+            channelCountMode: 'explicit',
+          });
+          node.port.onmessage = (
+            e: MessageEvent<{ type?: string; chunksL?: Float32Array[]; chunksR?: Float32Array[] }>
+          ) => {
+            if (e.data?.type === 'complete') {
+              this.finalizeRecordedChunks(e.data.chunksL ?? [], e.data.chunksR ?? []);
+            }
+          };
+          this.analyser.connect(node);
+          node.connect(sink);
+          this.recorderNode = node;
+          return;
+        } catch {
+          // Fall through cleanly to ScriptProcessorNode fallback
+        }
+      }
+
+      const sp = ctx.createScriptProcessor(1024, 2, 2);
+      sp.onaudioprocess = (ev: AudioProcessingEvent) => {
+        if (!this.recordActive || !this.ctx) return;
+        const sr = this.ctx.sampleRate;
+        const inL = ev.inputBuffer.getChannelData(0);
+        const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+        const len = inL.length;
+        const endSec =
+          ev.playbackTime && ev.playbackTime > 0 ? ev.playbackTime : this.ctx.currentTime + len / sr;
+        const blockStart = Math.round(endSec * sr) - len;
+        const blockEnd = blockStart + len;
+        if (blockEnd <= this.recordStartFrame) return;
+
+        const sliceFrom = Math.max(0, this.recordStartFrame - blockStart);
+        const sliceTo = Math.min(len, this.recordStopFrame - blockStart);
+        if (sliceTo > sliceFrom) {
+          this.fallbackChunksL.push(inL.slice(sliceFrom, sliceTo));
+          this.fallbackChunksR.push(inR.slice(sliceFrom, sliceTo));
+        }
+        if (blockEnd >= this.recordStopFrame) {
+          const chunksL = this.fallbackChunksL;
+          const chunksR = this.fallbackChunksR;
+          this.fallbackChunksL = [];
+          this.fallbackChunksR = [];
+          this.finalizeRecordedChunks(chunksL, chunksR);
+        }
+      };
+      this.analyser.connect(sp);
+      sp.connect(sink);
+      this.recorderFallbackNode = sp;
+    })();
+
+    try {
+      await this.recorderInitPromise;
+    } finally {
+      this.recorderInitPromise = null;
+    }
+  }
+
+  private finalizeRecordedChunks(chunksL: Float32Array[], chunksR: Float32Array[]) {
+    if (!this.recordActive || !this.ctx) return;
+    const sr = this.ctx.sampleRate;
+    const callbacks = this.recordCallbacks;
+    const meta = this.recordMeta;
+
+    this.recordActive = false;
+    this.recordStopping = false;
+    this.recordCallbacks = null;
+    this.recordMeta = null;
+    this.recordStopFrame = Infinity;
+    this.clearRecordTimers();
+
+    this.stopInternal(false);
+
+    if (!meta || !callbacks) return;
+
+    const mergedL = mergeFloatChunks(chunksL);
+    const mergedR = mergeFloatChunks(chunksR);
+    const totalFrames = Math.min(mergedL.length, mergedR.length);
+    if (totalFrames <= 0) {
+      callbacks.onCancel();
+      return;
+    }
+
+    const blob = encodeStereoPcmWav(mergedL, mergedR, sr, 0, totalFrames);
+    callbacks.onComplete({
+      blob,
+      patternName: meta.patternName,
+      bpm: meta.bpm,
+      stepCount: meta.stepCount,
+      durationSec: totalFrames / sr,
+      createdAt: Date.now(),
+    });
+  }
+
+  public async startLiveRecording(
+    pattern: PatternState,
+    callbacks: {
+      onStep: (step: number) => void;
+      onCountInBeat: (beat: number) => void;
+      onRecordStart: () => void;
+      onComplete: (take: RecordedTake) => void;
+      onCancel: () => void;
+    }
+  ) {
+    this.stop();
+    const sessionId = ++this.recordSessionId;
+    const ctx = await this.ensureInitialized(pattern.effects);
+    await this.ensureRecorderTap();
+    if (this.recordSessionId !== sessionId) return;
+
+    this.patternRef = pattern;
+    this.lastEffectsRef = pattern.effects;
+    this.onStepChange = callbacks.onStep;
+
+    const sr = ctx.sampleRate;
+    const stepCount = Math.max(1, Math.min(64, Math.round(pattern.stepCount)));
+    const bpm = Math.max(40, Math.min(240, pattern.bpm));
+    const beatSec = 60.0 / bpm;
+
+    const countInStart = ctx.currentTime + 0.06;
+    const recordStartTime = countInStart + 4 * beatSec;
+    const startFrame = Math.round(recordStartTime * sr);
+
+    this.recordActive = true;
+    this.recordStopping = false;
+    this.recordStartFrame = startFrame;
+    this.recordStopFrame = Infinity;
+    this.recordTargetSteps = stepCount;
+    this.recordStepsDone = 0;
+    this.recordMeta = { patternName: pattern.name, bpm, stepCount };
+    this.recordCallbacks = callbacks;
+    this.fallbackChunksL = [];
+    this.fallbackChunksR = [];
+
+    this.recorderNode?.port.postMessage({ cmd: 'arm', startFrame });
+
+    // Schedule 4 audible count-in clicks directly to ctx.destination
+    for (let i = 0; i < 4; i++) {
+      const clickTime = countInStart + i * beatSec;
+      this.triggerCountInClick(clickTime, i === 0);
+      const beatMs = Math.max(0, (clickTime - ctx.currentTime) * 1000);
+      const tid = window.setTimeout(() => {
+        this.recordTimers.delete(tid);
+        if (this.recordActive && this.recordSessionId === sessionId) {
+          callbacks.onCountInBeat(i + 1);
+        }
+      }, beatMs);
+      this.recordTimers.add(tid);
+    }
+
+    // Arm sequencer slightly before Beat 5 so Step 0 schedules precisely at recordStartTime
+    const armDelayMs = Math.max(0, (recordStartTime - ctx.currentTime - 0.085) * 1000);
+    const startTid = window.setTimeout(() => {
+      this.recordTimers.delete(startTid);
+      if (!this.recordActive || this.recordSessionId !== sessionId || !this.ctx) return;
+
+      this.playSessionId++;
+      this.isPlaying = true;
+      this.currentStep = 0;
+      this.barStep = 0;
+      this.stutterAnchorStep = 0;
+      this.stutterTick = 0;
+      this.nextStepTime = recordStartTime;
+
+      callbacks.onRecordStart();
+      this.timerId = window.setInterval(() => this.scheduler(), 22);
+      this.scheduler();
+    }, armDelayMs);
+    this.recordTimers.add(startTid);
+  }
+
+  public cancelRecording() {
+    this.stop();
   }
 
   public async start(pattern: PatternState, onStep: (step: number) => void) {
@@ -797,17 +1209,31 @@ export class ElectribeAudioEngine {
     this.stutterTick = 0;
     this.nextStepTime = ctx.currentTime + 0.03;
 
-    if (this.loopFx.tapeStop) {
-      this.tapeStopStartTime = ctx.currentTime;
-      this.tapeStoppedSilent = false;
-    } else {
-      this.perfGateGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.008);
-    }
-
     this.timerId = window.setInterval(() => this.scheduler(), 22);
   }
 
   public stop() {
+    this.stopInternal(true);
+  }
+
+  private stopInternal(notifyCancelRecord: boolean) {
+    this.recordSessionId++;
+    if (this.recordActive) {
+      const cbs = this.recordCallbacks;
+      this.recordActive = false;
+      this.recordStopping = false;
+      this.recordStopFrame = Infinity;
+      this.recordCallbacks = null;
+      this.recordMeta = null;
+      this.fallbackChunksL = [];
+      this.fallbackChunksR = [];
+      this.clearRecordTimers();
+      this.recorderNode?.port.postMessage({ cmd: 'cancel' });
+      if (notifyCancelRecord) {
+        cbs?.onCancel();
+      }
+    }
+
     this.isPlaying = false;
     this.playSessionId++;
     if (this.timerId !== null) {
@@ -821,8 +1247,6 @@ export class ElectribeAudioEngine {
 
     if (this.ctx) {
       const now = this.ctx.currentTime;
-      this.perfGateGain.gain.cancelScheduledValues(now);
-      this.perfGateGain.gain.setTargetAtTime(1.0, now, 0.01);
       for (const v of this.activeVoices) {
         try {
           v.envGain.gain.cancelScheduledValues(now);
@@ -837,13 +1261,12 @@ export class ElectribeAudioEngine {
     this.currentStep = 0;
     this.barStep = 0;
     this.stutterTick = 0;
-    this.tapeStopStartTime = null;
-    this.tapeStoppedSilent = false;
     this.onStepChange?.(-1);
   }
 
   private scheduler() {
     if (!this.ctx || !this.patternRef || !this.isPlaying) return;
+    if (this.recordActive && this.recordStopping) return;
 
     // Protect against browser tab backgrounding / JS pause bursts
     if (this.ctx.currentTime - this.nextStepTime > 0.14) {
@@ -854,27 +1277,48 @@ export class ElectribeAudioEngine {
     let guard = 0;
     while (this.nextStepTime < this.ctx.currentTime + scheduleAheadTime && guard < 8) {
       guard++;
-      const stepCount = Math.max(1, this.patternRef.stepCount);
+      const stepCount = Math.max(1, Math.min(64, finiteOr(this.patternRef.stepCount, 16)));
       const stepDuration = this.computeStepDuration();
-
-      // If Tape Stop has reached full brake halt, pause triggering until released
-      if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
-        const elapsed = this.nextStepTime - this.tapeStopStartTime;
-        if (elapsed >= 0.46) {
-          if (!this.tapeStoppedSilent) {
-            this.tapeStoppedSilent = true;
-            this.perfGateGain.gain.setTargetAtTime(0.0001, this.nextStepTime, 0.012);
-          }
-          this.nextStepTime += 0.05;
-          continue;
-        }
-      }
 
       const playStep = this.resolvePlayStep(stepCount);
       const isSubRollGhost = this.loopFx.stutter === '1/32' && this.stutterTick % 2 === 1;
 
       this.scheduleStep(playStep, this.nextStepTime, stepDuration, isSubRollGhost ? 0.72 : 1.0);
       this.advanceStep(stepDuration, stepCount);
+
+      if (this.recordActive && !this.recordStopping && this.recordStepsDone >= this.recordTargetSteps) {
+        this.recordStopping = true;
+        const stopFrame = Math.max(
+          this.recordStartFrame + 1,
+          Math.round(this.nextStepTime * this.ctx.sampleRate)
+        );
+        this.recordStopFrame = stopFrame;
+        this.recorderNode?.port.postMessage({ cmd: 'stopAt', stopFrame });
+
+        if (this.timerId !== null) {
+          clearInterval(this.timerId);
+          this.timerId = null;
+        }
+
+        const capturedSession = this.recordSessionId;
+        const msUntilEnd = Math.max(80, (this.nextStepTime - this.ctx.currentTime) * 1000 + 500);
+        const safetyTid = window.setTimeout(() => {
+          this.recordTimers.delete(safetyTid);
+          if (this.recordActive && this.recordSessionId === capturedSession) {
+            if (this.recorderFallbackNode) {
+              const chunksL = this.fallbackChunksL;
+              const chunksR = this.fallbackChunksR;
+              this.fallbackChunksL = [];
+              this.fallbackChunksR = [];
+              this.finalizeRecordedChunks(chunksL, chunksR);
+            } else {
+              this.cancelRecording();
+            }
+          }
+        }, msUntilEnd);
+        this.recordTimers.add(safetyTid);
+        break;
+      }
     }
   }
 
@@ -892,20 +1336,16 @@ export class ElectribeAudioEngine {
 
   private computeStepDuration(): number {
     if (!this.patternRef) return 0.125;
-    const secondsPerBeat = 60.0 / this.patternRef.bpm;
+    const safeBpm = Math.max(40, Math.min(240, finiteOr(this.patternRef.bpm, 126)));
+    const safeSwing = Math.max(0, Math.min(0.55, finiteOr(this.patternRef.swing, 0)));
+    const secondsPerBeat = 60.0 / safeBpm;
     const sixteenth = secondsPerBeat / 4;
     const isOddStep = this.barStep % 2 === 1;
-    const swingOffset = this.patternRef.swing * sixteenth * 0.55;
+    const swingOffset = safeSwing * sixteenth * 0.55;
     let stepDuration = isOddStep ? sixteenth - swingOffset : sixteenth + swingOffset;
 
     if (this.loopFx.stutter === '1/32') {
       stepDuration *= 0.5;
-    }
-
-    if (this.loopFx.tapeStop && this.tapeStopStartTime !== null) {
-      const elapsed = Math.max(0, this.nextStepTime - this.tapeStopStartTime);
-      const progress = Math.min(1, elapsed / 0.48);
-      stepDuration *= 1 + progress * 2.5;
     }
 
     return Math.max(0.025, stepDuration);
@@ -965,10 +1405,12 @@ export class ElectribeAudioEngine {
       // Keep barStep aligned in background so releasing stutter stays in pocket
       if (this.loopFx.stutter !== '1/32' || this.stutterTick % 2 === 0) {
         this.barStep = (this.barStep + 1) % stepCount;
+        if (this.recordActive) this.recordStepsDone++;
       }
     } else {
       this.currentStep = (this.currentStep + 1) % stepCount;
       this.barStep = this.currentStep;
+      if (this.recordActive) this.recordStepsDone++;
     }
   }
 
@@ -980,9 +1422,10 @@ export class ElectribeAudioEngine {
     await this.ensureInitialized(pattern.effects);
     const sr = this.ctx?.sampleRate ?? 44100;
 
-    const stepCount = Math.max(1, Math.min(64, Math.round(pattern.stepCount)));
-    const secondsPerBeat = 60.0 / Math.max(40, Math.min(240, pattern.bpm));
+    const stepCount = Math.max(1, Math.min(64, Math.round(finiteOr(pattern.stepCount, 16))));
+    const secondsPerBeat = 60.0 / Math.max(40, Math.min(240, finiteOr(pattern.bpm, 120)));
     const sixteenth = secondsPerBeat / 4;
+    const safeSwing = Math.max(0, Math.min(0.65, finiteOr(pattern.swing, 0)));
 
     // Exact per-step durations matching live swing timing
     const durations: number[] = [];
@@ -990,7 +1433,7 @@ export class ElectribeAudioEngine {
 
     for (let stepIdx = 0; stepIdx < stepCount; stepIdx++) {
       const isOdd = stepIdx % 2 === 1;
-      const swingOffset = pattern.swing * sixteenth * 0.55;
+      const swingOffset = safeSwing * sixteenth * 0.55;
       const dur = Math.max(0.025, isOdd ? sixteenth - swingOffset : sixteenth + swingOffset);
       durations.push(dur);
       loopDurationSec += dur;
@@ -1004,8 +1447,8 @@ export class ElectribeAudioEngine {
 
     const offline = new OfflineAudioContext(2, totalFrames, sr);
     const fx = pattern.effects;
-    const x = Math.max(0, Math.min(1, loopFxXy.x));
-    const y = Math.max(0, Math.min(1, loopFxXy.y));
+    const x = Math.max(0, Math.min(1, finiteOr(loopFxXy.x, 0.5)));
+    const y = Math.max(0, Math.min(1, finiteOr(loopFxXy.y, 0.5)));
 
     // Offline Master Bus matching live architecture
     const dryBus = offline.createGain();
@@ -1121,6 +1564,23 @@ export class ElectribeAudioEngine {
     loopLpDry.gain.value = loopFx.lpFilter ? 0 : 1;
     loopLpWet.gain.value = loopFx.lpFilter ? 1 : 0;
 
+    // Offline Master Loop Delay (mirrors live artifact-free XY loop delay)
+    const loopDelayInput = offline.createGain();
+    const loopDelayDry = offline.createGain();
+    loopDelayDry.gain.value = 1;
+    const loopDelayNode = offline.createDelay(1.0);
+    loopDelayNode.delayTime.value = 0.09 + x * 0.49;
+    const loopDelayHp = offline.createBiquadFilter();
+    loopDelayHp.type = 'highpass';
+    loopDelayHp.frequency.value = 140;
+    const loopDelayDamp = offline.createBiquadFilter();
+    loopDelayDamp.type = 'lowpass';
+    loopDelayDamp.frequency.value = 3600;
+    const loopDelayFeedback = offline.createGain();
+    loopDelayFeedback.gain.value = loopFx.delay ? Math.min(0.72, 0.14 + y * 0.58) : 0;
+    const loopDelayWet = offline.createGain();
+    loopDelayWet.gain.value = loopFx.delay ? Math.min(0.68, 0.24 + y * 0.44) : 0;
+
     const masterCompressor = offline.createDynamicsCompressor();
     masterCompressor.threshold.value = -10;
     masterCompressor.knee.value = 12;
@@ -1129,7 +1589,7 @@ export class ElectribeAudioEngine {
     masterCompressor.release.value = 0.12;
 
     const masterGain = offline.createGain();
-    masterGain.gain.value = Math.max(0, Math.min(1.1, fx.masterVolume));
+    masterGain.gain.value = Math.max(0, Math.min(1.1, finiteOr(fx.masterVolume, 0.85)));
 
     dryBus.connect(dryMixGain);
     dryBus.connect(perfReverbSend);
@@ -1162,8 +1622,19 @@ export class ElectribeAudioEngine {
     loopLpInput.connect(loopLpNode);
     loopLpNode.connect(loopLpWet);
 
-    loopLpDry.connect(masterCompressor);
-    loopLpWet.connect(masterCompressor);
+    loopLpDry.connect(loopDelayInput);
+    loopLpWet.connect(loopDelayInput);
+
+    loopDelayInput.connect(loopDelayDry);
+    loopDelayInput.connect(loopDelayNode);
+    loopDelayNode.connect(loopDelayHp);
+    loopDelayHp.connect(loopDelayDamp);
+    loopDelayDamp.connect(loopDelayFeedback);
+    loopDelayFeedback.connect(loopDelayNode);
+    loopDelayDamp.connect(loopDelayWet);
+
+    loopDelayDry.connect(masterCompressor);
+    loopDelayWet.connect(masterCompressor);
     masterCompressor.connect(masterGain);
     masterGain.connect(offline.destination);
 
@@ -1218,7 +1689,7 @@ export class ElectribeAudioEngine {
             lastOpenHat = null;
           }
 
-          const totalPitch = Math.max(-24, Math.min(24, part.pitch + humanPitch));
+          const totalPitch = Math.max(-24, Math.min(24, finiteOr(part.pitch, 0) + humanPitch));
           const rate = Math.pow(2, totalPitch / 12);
 
           const src = offline.createBufferSource();
@@ -1226,17 +1697,19 @@ export class ElectribeAudioEngine {
           src.playbackRate.setValueAtTime(rate, when);
 
           let voiceOut: AudioNode = src;
-          if (part.drive > 0.02) {
+          const safeDrive = Math.max(0, Math.min(1, finiteOr(part.drive, 0)));
+          if (safeDrive > 0.02) {
             const shaper = offline.createWaveShaper();
-            shaper.curve = this.getDriveCurve(part.drive);
+            shaper.curve = this.getDriveCurve(safeDrive);
             src.connect(shaper);
             voiceOut = shaper;
           }
 
           const filter = offline.createBiquadFilter();
-          filter.type = part.filter.type;
-          const baseCut = Math.max(60, Math.min(18000, part.filter.cutoff));
-          const egInt = part.filter.egInt ?? 0;
+          filter.type = 'lowpass';
+          const baseCut = Math.max(60, Math.min(18000, finiteOr(part.filter?.cutoff, 14000)));
+          const egInt = Math.max(-1, Math.min(1, finiteOr(part.filter?.egInt, 0)));
+          const safeDecay = Math.max(0.05, Math.min(1, finiteOr(part.decay, 0.85)));
 
           const startFreq =
             Math.abs(egInt) > 0.04
@@ -1245,74 +1718,93 @@ export class ElectribeAudioEngine {
 
           if (Math.abs(egInt) > 0.04) {
             filter.frequency.setValueAtTime(startFreq, when);
-            filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + part.decay * 0.25);
+            filter.frequency.exponentialRampToValueAtTime(baseCut, when + 0.04 + safeDecay * 0.25);
           } else {
             filter.frequency.setValueAtTime(baseCut, when);
           }
-          filter.Q.setValueAtTime(Math.max(0.5, Math.min(14, part.filter.resonance)), when);
+          filter.Q.setValueAtTime(Math.max(0.5, Math.min(14, finiteOr(part.filter?.resonance, 1))), when);
           voiceOut.connect(filter);
 
           let lfo: OscillatorNode | null = null;
-          if (part.modulation && part.modulation.depth > 0.03) {
+          const modDepth = Math.max(0, Math.min(1, finiteOr(part.modulation?.depth, 0)));
+          const modSpeed = Math.max(0.2, Math.min(20, finiteOr(part.modulation?.speed, 4)));
+          if (part.modulation && modDepth > 0.03) {
             lfo = offline.createOscillator();
             lfo.type = 'sine';
-            lfo.frequency.setValueAtTime(Math.max(0.2, Math.min(20, part.modulation.speed)), when);
+            lfo.frequency.setValueAtTime(modSpeed, when);
             const lfoGain = offline.createGain();
             if (part.modulation.dest === 'pitch') {
-              lfoGain.gain.setValueAtTime(part.modulation.depth * 320, when);
+              lfoGain.gain.setValueAtTime(modDepth * 320, when);
               lfo.connect(lfoGain);
               lfoGain.connect(src.detune);
             } else {
               const safeModBase = Math.min(startFreq, baseCut);
-              lfoGain.gain.setValueAtTime(part.modulation.depth * safeModBase * 0.42, when);
+              lfoGain.gain.setValueAtTime(modDepth * safeModBase * 0.42, when);
               lfo.connect(lfoGain);
               lfoGain.connect(filter.frequency);
             }
             lfo.start(when);
           }
 
+          const startNorm = Math.max(0, Math.min(0.95, finiteOr(part.sampleStart, 0)));
+          const endNorm = Math.max(startNorm + 0.04, Math.min(1, finiteOr(part.sampleEnd, 1)));
+          const trimOffsetSec = buffer.duration * startNorm;
+          const safeSpanSec = Math.max(
+            0.02,
+            Math.min(buffer.duration - trimOffsetSec, buffer.duration * (endNorm - startNorm))
+          );
+
           const envGain = offline.createGain();
           const velBoost = (cell.accent ? 1.18 : 0.92) * velScale;
-          const targetGain = Math.max(0.001, Math.min(1.3, part.level * velBoost));
-          const maxDur = buffer.duration / Math.max(0.2, rate);
-          const attackSec = Math.min(maxDur * 0.45, Math.max(0.0015, (part.attack ?? 0) * 0.09));
-          const decayTime = Math.max(0.04, maxDur * Math.pow(part.decay, 1.35));
-          const stopAt = when + Math.max(attackSec + 0.025, Math.min(maxDur + 0.02, decayTime + 0.04));
+          const safeLevel = Math.max(0, Math.min(1.2, finiteOr(part.level, 0.8)));
+          const targetGain = Math.max(0.001, Math.min(1.3, safeLevel * velBoost));
+          const maxDur = Math.max(0.02, safeSpanSec / Math.max(0.2, rate));
+          const minAttack = startNorm > 0.005 ? 0.0035 : 0.0015;
+          const safeAttack = Math.max(0, Math.min(1, finiteOr(part.attack, 0)));
+          const attackSec = Math.min(maxDur * 0.4, Math.max(minAttack, safeAttack * 0.09));
+          const decayTime = Math.max(0.03, maxDur * Math.pow(safeDecay, 1.35));
+          const voiceLen = Math.max(attackSec + 0.015, Math.min(maxDur, decayTime + 0.02));
+          const stopAt = when + voiceLen;
           const peakAt = when + attackSec;
-          const fadeOutStart = Math.max(peakAt + 0.008, stopAt - 0.006);
+          const fadeOutStart = Math.max(peakAt + 0.005, stopAt - 0.007);
 
           envGain.gain.setValueAtTime(0.0001, when);
           envGain.gain.linearRampToValueAtTime(targetGain, peakAt);
 
-          if (part.decay < 0.96 && fadeOutStart > peakAt + 0.012) {
+          if (safeDecay < 0.96 && fadeOutStart > peakAt + 0.012) {
             const expEnd = Math.max(peakAt + 0.01, Math.min(fadeOutStart, when + decayTime));
             envGain.gain.exponentialRampToValueAtTime(0.0015, expEnd);
+          } else if (endNorm < 0.999 && fadeOutStart > peakAt + 0.004) {
+            envGain.gain.setValueAtTime(targetGain, fadeOutStart);
           }
-          envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.0015);
+          envGain.gain.linearRampToValueAtTime(0.0001, stopAt - 0.001);
 
           filter.connect(envGain);
 
           const panner = offline.createStereoPanner();
-          panner.pan.setValueAtTime(Math.max(-1, Math.min(1, part.pan)), when);
+          panner.pan.setValueAtTime(Math.max(-1, Math.min(1, finiteOr(part.pan, 0))), when);
           envGain.connect(panner);
           panner.connect(dryBus);
 
           const fxScale = part.ifxOn ? 1 : 0.25;
-          if (part.delaySend * fxScale > 0.01) {
+          const dSendAmt = Math.max(0, Math.min(1, finiteOr(part.delaySend, 0))) * fxScale;
+          const rSendAmt = Math.max(0, Math.min(1, finiteOr(part.reverbSend, 0))) * fxScale;
+          const cBaseAmt = Math.max(Math.max(0, Math.min(1, finiteOr(part.chorusSend, 0))), part.ifxOn ? 0.55 : 0);
+          if (dSendAmt > 0.01) {
             const dSend = offline.createGain();
-            dSend.gain.setValueAtTime(part.delaySend * fxScale, when);
+            dSend.gain.setValueAtTime(dSendAmt, when);
             panner.connect(dSend);
             dSend.connect(delayInput);
           }
-          if (part.reverbSend * fxScale > 0.01) {
+          if (rSendAmt > 0.01) {
             const rSend = offline.createGain();
-            rSend.gain.setValueAtTime(part.reverbSend * fxScale, when);
+            rSend.gain.setValueAtTime(rSendAmt, when);
             panner.connect(rSend);
             rSend.connect(reverbInput);
           }
-          if (part.chorusSend * fxScale > 0.01) {
+          if (cBaseAmt * fxScale > 0.01) {
             const cSend = offline.createGain();
-            cSend.gain.setValueAtTime(part.chorusSend * fxScale, when);
+            cSend.gain.setValueAtTime(cBaseAmt * fxScale, when);
             panner.connect(cSend);
             cSend.connect(chorusInput);
           }
@@ -1321,7 +1813,7 @@ export class ElectribeAudioEngine {
             lastOpenHat = { env: envGain, src };
           }
 
-          src.start(when);
+          src.start(when, trimOffsetSec);
           src.stop(stopAt);
           if (lfo) lfo.stop(stopAt);
         }

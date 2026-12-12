@@ -1,20 +1,35 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Cudrumz — Pocket Drum Machine
 
-# Run and deploy your AI Studio app
+## GitHub Pages
 
-This contains everything you need to run your app locally.
+The GitHub Pages workflow builds the app with the repository path `/cudrumz/`:
 
-View your app in AI Studio: https://ai.studio/apps/f6863f72-0608-4de5-a2e9-b9da745f8960
+```bash
+npm install --legacy-peer-deps
+npm run build -- --base=/cudrumz/
+```
 
-## Run Locally
+Deploy the generated `dist/` directory to GitHub Pages.
 
-**Prerequisites:**  Node.js
+## Android / Capacitor
 
+Build the web assets with a relative base path so the app works from the local Android asset bundle:
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+VITE_BASE_PATH=./ npm run build
+```
+
+Then run the existing Capacitor Android workflow. The Android workflow should not edit `vite.config.ts` with `sed`; the base path is selected by the environment variable above.
+
+## Local development
+
+```bash
+npm install --legacy-peer-deps
+npm run dev
+```
+
+## Notes
+
+- Do not use the Android relative base path for the GitHub Pages deployment.
+- Keep the GitHub Pages build and Android build as separate workflow steps.
+- `.aistudio/` working artifacts are intentionally not included in this GitHub source package.

@@ -46,7 +46,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
   const toNorm = useCallback(
     (v: number) => {
-      const clamped = Math.max(min, Math.min(max, v));
+      if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return 0;
+      const safeV = Number.isFinite(v) ? v : min;
+      const clamped = Math.max(min, Math.min(max, safeV));
       if (logarithmic && min > 0) {
         return Math.log(clamped / min) / Math.log(max / min);
       }
@@ -57,7 +59,9 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
 
   const fromNorm = useCallback(
     (n: number) => {
-      const clamped = Math.max(0, Math.min(1, n));
+      if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return min;
+      const safeN = Number.isFinite(n) ? n : 0;
+      const clamped = Math.max(0, Math.min(1, safeN));
       if (logarithmic && min > 0) {
         return min * Math.pow(max / min, clamped);
       }
@@ -154,7 +158,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   return (
     <div
       className={`flex select-none ${
-        inline ? 'flex-row items-center gap-1.5' : 'flex-col items-center'
+        inline ? 'flex-row items-center gap-1.5' : 'flex-col items-center w-full min-w-0'
       }`}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -215,10 +219,14 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
           </g>
         </svg>
       </div>
-      <div className={`flex flex-col ${inline ? 'items-start leading-tight' : 'items-center leading-none'}`}>
+      <div
+        className={`flex flex-col ${
+          inline ? 'items-start leading-tight' : 'items-center text-center leading-none w-full min-w-0'
+        }`}
+      >
         <span
           className={`font-medium lowercase tracking-tight cu-text-primary whitespace-nowrap leading-none ${
-            inline ? 'text-[9px]' : 'mt-px cu-knob-label'
+            inline ? 'text-[9px]' : 'mt-px cu-knob-label max-w-full truncate'
           }`}
         >
           {label}

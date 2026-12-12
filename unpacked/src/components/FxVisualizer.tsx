@@ -6,7 +6,6 @@ interface FxVisualizerProps {
   isPlaying: boolean;
   currentStep: number;
   ifxOn: boolean;
-  compact?: boolean;
 }
 
 export const FxVisualizer: React.FC<FxVisualizerProps> = ({
@@ -14,7 +13,6 @@ export const FxVisualizer: React.FC<FxVisualizerProps> = ({
   isPlaying,
   currentStep,
   ifxOn,
-  compact = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const phaseRef = useRef(0);
@@ -147,9 +145,7 @@ export const FxVisualizer: React.FC<FxVisualizerProps> = ({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className={`te-oled rounded-md flex items-center justify-between select-none overflow-hidden w-full shrink-0 ${
-        compact ? 'px-1.5 py-0.5 gap-1 h-[18px] lg:h-[24px]' : 'px-2 py-1 gap-2 h-[34px]'
-      }`}
+      className="te-oled rounded-md flex items-center justify-between select-none overflow-hidden w-full shrink-0 px-1.5 py-0.5 gap-1 cu-key-h"
     >
       <div className="flex items-center gap-1 shrink-0">
         <span
@@ -166,25 +162,14 @@ export const FxVisualizer: React.FC<FxVisualizerProps> = ({
           }`}
           style={{ transform: `scale(${0.85 + beatPulse * 0.35})` }}
         />
-        {!compact && (
-          <span className="text-[9px] font-mono-tech lowercase text-zinc-300">
-            {active}
-          </span>
-        )}
       </div>
 
       <canvas
         ref={canvasRef}
         width={180}
         height={24}
-        className="flex-1 h-[18px] lg:h-[20px] max-w-[190px]"
+        className="flex-1 h-full max-w-[190px]"
       />
-
-      {!compact && (
-        <span className="text-[8.5px] font-mono-tech text-zinc-400 shrink-0">
-          {isPlaying ? 'live' : 'idle'}
-        </span>
-      )}
     </div>
   );
 };

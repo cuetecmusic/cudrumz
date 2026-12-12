@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { audioEngine } from '../audio/engine';
 import { BUILTIN_SAMPLES } from '../audio/sampleBank';
-import { DrumPart, PatternState, SampleDef } from '../audio/types';
+import { DrumPart, PatternState, RecordPhase, SampleDef } from '../audio/types';
 
 interface OledDisplayProps {
   pattern: PatternState;
@@ -9,7 +9,9 @@ interface OledDisplayProps {
   currentStep: number;
   isPlaying: boolean;
   customSamples: SampleDef[];
-  compact?: boolean;
+  recordPhase?: RecordPhase;
+  countInBeat?: number;
+  hasRecordedTake?: boolean;
   onOpenPresets?: () => void;
 }
 
@@ -19,7 +21,9 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
   currentStep,
   isPlaying,
   customSamples,
-  compact = false,
+  recordPhase = 'idle',
+  countInBeat = 0,
+  hasRecordedTake = false,
   onOpenPresets,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -40,7 +44,7 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
       const analyser = audioEngine.analyser;
       if (analyser && isPlaying) {
         analyser.getByteTimeDomainData(dataArray);
-        ctx.strokeStyle = '#ff5500';
+        ctx.strokeStyle = recordPhase === 'recording' ? '#f43f5e' : '#ff5500';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         const sliceWidth = w / dataArray.length;
@@ -78,7 +82,7 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying]);
+  }, [isPlaying, recordPhase]);
 
   const allSamples = [...BUILTIN_SAMPLES, ...customSamples];
   const sampleInfo = allSamples.find((s) => s.id === selectedPart.sampleId);
@@ -94,18 +98,32 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
       onClick={onOpenPresets}
       onContextMenu={(e) => e.preventDefault()}
       title={onOpenPresets ? 'Tap to browse all presets' : undefined}
-      className={`te-oled rounded-lg flex flex-col justify-between select-none shrink-0 ${
+      className={`te-oled rounded-lg flex flex-col justify-between select-none shrink-0 px-2 py-1 gap-0.5 ${
         onOpenPresets ? 'cursor-pointer hover:brightness-110 transition-[filter]' : ''
-      } ${compact ? 'px-2 py-1 gap-0.5' : 'px-3 py-2 gap-1'}`}
+      }`}
     >
       {/* Top Vector Telemetry Row */}
       <div className="flex items-center justify-between gap-1.5 text-[9px] lg:text-[9.5px] font-mono-tech text-zinc-400 leading-none">
         <div className="flex items-center gap-1.5">
           <span className="font-semibold text-white">{pattern.bpm.toFixed(0)} BPM</span>
-          <span className="text-[#ff5500] font-semibold">
-            {isPlaying && currentStep >= 0 ? String(currentStep + 1).padStart(2, '0') : '--'}/
-            {String(pattern.stepCount).padStart(2, '0')}
-          </span>
+          {recordPhase === 'count-in' ? (
+            <span className="text-amber-400 font-semibold animate-pulse">
+              CNT {Math.max(1, countInBeat)}/4
+            </span>
+          ) : recordPhase === 'recording' ? (
+            <span className="text-rose-400 font-semibold">
+              REC {currentStep >= 0 ? String(currentStep + 1).padStart(2, '0') : '01'}/
+              {String(pattern.stepCount).padStart(2, '0')}
+            </span>
+          ) : (
+            <span className="text-[#ff5500] font-semibold">
+              {isPlaying && currentStep >= 0 ? String(currentStep + 1).padStart(2, '0') : '--'}/
+              {String(pattern.stepCount).padStart(2, '0')}
+            </span>
+          )}
+          {recordPhase === 'idle' && hasRecordedTake && (
+            <span className="text-rose-400 font-semibold">WAV●</span>
+          )}
         </div>
         <canvas
           ref={canvasRef}
@@ -116,11 +134,7 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
       </div>
 
       {/* Main High-Contrast Pattern Title */}
-      <div
-        className={`flex items-baseline justify-between gap-1.5 border-y border-white/10 ${
-          compact ? 'py-0.5' : 'py-1'
-        }`}
-      >
+      <div className="flex items-baseline justify-between gap-1.5 border-y border-white/10 py-0.5">
         <div className="flex items-baseline gap-1 min-w-0">
           <span className="text-[9.5px] font-mono-tech text-[#ff5500] font-semibold">
             #{patNum}
@@ -140,14 +154,7 @@ export const OledDisplay: React.FC<OledDisplayProps> = ({
           {selectedPart.id + 1}.{selectedPart.shortLabel} ·{' '}
           <span className="text-sky-400">{sampleInfo?.shortName ?? 'USR'}</span>
         </span>
-        <span className="text-emerald-400 shrink-0">
-          {selectedPart.filter.type === 'lowpass'
-            ? 'LP'
-            : selectedPart.filter.type === 'highpass'
-              ? 'HP'
-              : 'BP'}{' '}
-          {cutoffStr}
-        </span>
+        <span className="text-emerald-400 shrink-0">LP {cutoffStr}</span>
       </div>
     </div>
   );

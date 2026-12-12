@@ -1,4 +1,4 @@
-export type FilterType = 'lowpass' | 'highpass' | 'bandpass';
+export type FilterType = 'lowpass' | 'highpass';
 
 export type SampleCategory =
   | 'kick'
@@ -26,7 +26,6 @@ export interface StepCell {
 }
 
 export interface PartFilter {
-  type: FilterType;
   cutoff: number; // 80 - 18000 Hz
   resonance: number; // 0.5 - 18
   egInt: number; // -1 to +1 filter envelope depth
@@ -52,12 +51,13 @@ export interface DrumPart {
   reverbSend: number; // 0 to 1
   delaySend: number; // 0 to 1
   chorusSend: number; // 0 to 1
-  mfxSend: boolean; // routes through master FX / filter emphasis
   ifxOn: boolean; // per-part Insert FX enable
   filter: PartFilter;
   modulation: PartModulation;
   mute: boolean;
   solo: boolean;
+  sampleStart?: number; // 0 to 0.95 normalized trim start
+  sampleEnd?: number; // 0.05 to 1 normalized trim end
   steps: StepCell[]; // always length 64, active loop uses pattern.stepCount (1 - 64)
 }
 
@@ -94,12 +94,34 @@ export type RandomStyle =
   | 'smart'
   | 'techno'
   | 'minimal'
-  | 'house'
   | 'electro'
+  | 'house'
+  | 'deephouse'
+  | 'techhouse'
+  | 'melodic'
+  | 'hardtechno'
+  | 'garage'
   | 'breakbeat'
   | 'jungle'
-  | 'trap'
+  | 'dnb'
+  | 'dub'
+  | 'poly'
+  | 'acid606'
+  | 'synthpop'
+  | 'miami'
   | 'afro'
+  | 'afro68'
+  | 'amapiano'
+  | 'trap'
+  | 'drill'
+  | 'phonk'
+  | 'jersey'
+  | 'reggaeton'
+  | 'hyperpop'
+  | 'chiptune'
+  | 'industrial'
+  | 'lofi'
+  | 'oddmeter'
   | 'euclidean'
   | 'chaos';
 
@@ -117,11 +139,14 @@ export interface PatternState {
 export type XyPadTarget =
   | 'touchScale'
   | 'masterFx'
-  | 'partFilter'
-  | 'delayFx'
+  | 'ifxDelay'
+  | 'ifxReverb'
+  | 'ifxFilter'
+  | 'ifxChorus'
   | 'loopHpFilter'
   | 'loopLpFilter'
   | 'loopDualFilter'
+  | 'loopDelay'
   | 'loopFlanger'
   | 'loopReverb'
   | 'loopFlangerReverb';
@@ -135,11 +160,22 @@ export interface LoopFxState {
   lpCutoff: number; // 120 - 16000 Hz
   filterResonance: number; // 0.7 - 11
   stutter: LoopStutterMode;
-  tapeStop: boolean;
+  delay: boolean;
   flanger: boolean;
   reverb: boolean;
 }
 
 export type SkinId = 'classic' | 'cream';
+
+export type RecordPhase = 'idle' | 'count-in' | 'recording';
+
+export interface RecordedTake {
+  blob: Blob;
+  patternName: string;
+  bpm: number;
+  stepCount: number;
+  durationSec: number;
+  createdAt: number;
+}
 
 

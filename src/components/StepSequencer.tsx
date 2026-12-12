@@ -16,6 +16,7 @@ interface StepSequencerProps {
   onToggleStep: (partId: number, stepIndex: number, accentMode?: boolean) => void;
   onCycleStepProbability: (partId: number, stepIndex: number) => void;
   onToggleMute: (partId: number) => void;
+  onToggleSolo: (partId: number) => void;
 }
 
 const SHORT_PART_CODES = ['bd', 'sd', 'cp', 'ch', 'oh', 'tm', 'pc', 'sy'];
@@ -34,6 +35,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
   onToggleStep,
   onCycleStepProbability,
   onToggleMute,
+  onToggleSolo,
 }) => {
   const [barPage, setBarPage] = React.useState(0);
   const [followPlayhead, setFollowPlayhead] = React.useState(true);
@@ -58,7 +60,7 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="flex flex-col min-h-0 select-none gap-1 lg:gap-1.5 justify-end"
     >
-      {/* 8 Instrument-Pads (Centered Single Row) */}
+      {/* 8 Instrument-Pads (Centered Single Row with Mute & Solo) */}
       <div className="grid grid-cols-8 gap-1 lg:gap-1.5 w-full">
         {parts.map((part) => {
           const isSelected = part.id === selectedPartId;
@@ -67,19 +69,13 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
           const hitCount = part.steps.slice(0, stepCount).filter((s) => s.active).length;
 
           return (
-            <button
+            <div
               key={part.id}
-              type="button"
-              onClick={() => {
-                onSelectPart(part.id);
-                onTriggerPart(part.id);
-              }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 onToggleMute(part.id);
               }}
-              title={`${part.name} (${sample?.name ?? 'Sample'})`}
-              className={`te-key rounded-md px-1.5 py-0.5 lg:py-1.5 transition-colors text-left flex items-center justify-between gap-1 focus-visible:outline-none ${
+              className={`te-key cu-inst-pad-h rounded-md p-0.5 lg:p-1 transition-colors flex flex-col justify-between gap-0.5 lg:gap-1 overflow-hidden ${
                 isSelected
                   ? isLightSkin
                     ? 'ring-1 ring-[#ff5500] brightness-95'
@@ -87,40 +83,106 @@ export const StepSequencer: React.FC<StepSequencerProps> = ({
                   : 'hover:brightness-105'
               }`}
             >
-              <div className="flex items-center gap-1 min-w-0">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  if (e.button === 2) return;
+                  e.preventDefault();
+                  onSelectPart(part.id);
+                  onTriggerPart(part.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectPart(part.id);
+                    onTriggerPart(part.id);
+                  }
+                }}
+                title={`${part.name} (${sample?.name ?? 'Sample'})`}
+                className="w-full flex-1 min-h-0 flex items-center justify-between gap-0.5 px-1 text-left cursor-pointer active:scale-[0.97] transition-transform focus-visible:outline-none"
+              >
+                <div className="flex items-center gap-0.5 lg:gap-1 min-w-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      part.mute
+                        ? 'bg-rose-500'
+                        : part.solo
+                          ? 'bg-amber-400 shadow-[0_0_5px_#fbbf24]'
+                          : isSelected
+                            ? 'bg-[#ff5500] shadow-[0_0_5px_#ff5500]'
+                            : hitCount > 0 && isAudible
+                              ? 'bg-sky-500'
+                              : isLightSkin
+                                ? 'bg-slate-400'
+                                : 'bg-zinc-600'
+                    }`}
+                  />
+                  <span
+                    className={`text-[9px] lg:text-[10.5px] font-mono-tech font-semibold lowercase truncate leading-none ${
+                      isAudible ? 'cu-text-primary' : 'cu-text-subtle line-through opacity-55'
+                    }`}
+                  >
+                    <span className="cu-hide-tablet">
+                      {part.id + 1}.{SHORT_PART_CODES[part.id]}
+                    </span>
+                    <span className="cu-show-tablet">
+                      {part.id + 1}.{part.shortLabel.toLowerCase()}
+                    </span>
+                  </span>
+                </div>
+                <span className="text-[8.5px] lg:text-[9.5px] font-mono-tech cu-text-muted shrink-0 leading-none">
+                  <span className="hidden xl:inline mr-1 lowercase cu-text-subtle">
+                    {sample?.shortName ?? 'usr'}
+                  </span>
+                  {hitCount}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-0.5 lg:gap-1 w-full cu-ms-h shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleMute(part.id);
+                  }}
+                  aria-label={`Mute ${part.name}`}
+                  aria-pressed={part.mute}
+                  title={`Mute ${part.name}`}
+                  className={`h-full rounded-[3px] text-[7.5px] lg:text-[9px] font-mono-tech font-semibold uppercase leading-none flex items-center justify-center cursor-pointer transition-colors ${
                     part.mute
-                      ? 'bg-rose-500'
-                      : isSelected
-                        ? 'bg-[#ff5500] shadow-[0_0_5px_#ff5500]'
-                        : hitCount > 0 && isAudible
-                          ? 'bg-sky-500'
-                          : isLightSkin
-                            ? 'bg-slate-400'
-                            : 'bg-zinc-600'
-                  }`}
-                />
-                <span
-                  className={`text-[9px] lg:text-[10px] font-mono-tech font-semibold lowercase truncate ${
-                    isAudible ? 'cu-text-primary' : 'cu-text-subtle line-through opacity-60'
+                      ? isLightSkin
+                        ? 'bg-rose-500/20 text-rose-700 ring-1 ring-rose-600'
+                        : 'bg-rose-950/75 text-rose-300 ring-1 ring-rose-500'
+                      : isLightSkin
+                        ? 'bg-black/5 text-slate-600 hover:bg-black/10'
+                        : 'bg-white/[0.07] text-zinc-300 hover:bg-white/15'
                   }`}
                 >
-                  <span className="cu-hide-tablet">
-                    {part.id + 1}.{SHORT_PART_CODES[part.id]}
-                  </span>
-                  <span className="cu-show-tablet">
-                    {part.id + 1}.{part.shortLabel.toLowerCase()}
-                  </span>
-                </span>
+                  m
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSolo(part.id);
+                  }}
+                  aria-label={`Solo ${part.name}`}
+                  aria-pressed={part.solo}
+                  title={`Solo ${part.name}`}
+                  className={`h-full rounded-[3px] text-[7.5px] lg:text-[9px] font-mono-tech font-semibold uppercase leading-none flex items-center justify-center cursor-pointer transition-colors ${
+                    part.solo
+                      ? isLightSkin
+                        ? 'bg-amber-400/30 text-amber-800 ring-1 ring-amber-600'
+                        : 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400'
+                      : isLightSkin
+                        ? 'bg-black/5 text-slate-600 hover:bg-black/10'
+                        : 'bg-white/[0.07] text-zinc-300 hover:bg-white/15'
+                  }`}
+                >
+                  s
+                </button>
               </div>
-              <span className="text-[8px] lg:text-[9px] font-mono-tech cu-text-muted shrink-0">
-                <span className="hidden xl:inline mr-1 lowercase cu-text-subtle">
-                  {sample?.shortName ?? 'usr'}
-                </span>
-                {hitCount}
-              </span>
-            </button>
+            </div>
           );
         })}
       </div>

@@ -6,7 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: '/cudrumz/',
+    // GitHub Pages uses /cudrumz/; Android Capacitor builds override this with VITE_BASE_PATH=./.
+    base: process.env.VITE_BASE_PATH || '/cudrumz/',
     plugins: [
       react(),
       tailwindcss(),

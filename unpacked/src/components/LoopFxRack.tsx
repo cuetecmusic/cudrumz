@@ -15,7 +15,7 @@ type PadId =
   | 'stut16'
   | 'roll32'
   | 'lpFilter'
-  | 'tapeStop'
+  | 'delay'
   | 'flanger'
   | 'reverb';
 
@@ -33,9 +33,9 @@ const LOOP_PADS: LoopPadDef[] = [
   { id: 'stut8', label: 'stut 1/8', sub: '2-step', accent: 'amber' },
   { id: 'stut16', label: 'stut 1/16', sub: '1-step', accent: 'amber' },
   { id: 'roll32', label: 'roll 1/32', sub: 'drum roll', accent: 'orange' },
-  // Row 2 (LP Filter directly under HP Filter; Tape Stop in 2nd slot)
+  // Row 2 (LP Filter directly under HP Filter; XY Delay in 2nd slot)
   { id: 'lpFilter', label: 'lp filter', sub: 'xy sweep', accent: 'orange', xyLinked: true },
-  { id: 'tapeStop', label: 'tape stop', sub: 'vinyl brake', accent: 'orange' },
+  { id: 'delay', label: 'delay', sub: 'xy echo', accent: 'amber', xyLinked: true },
   { id: 'flanger', label: 'flanger', sub: 'xy sweep', accent: 'sky', xyLinked: true },
   { id: 'reverb', label: 'reverb', sub: 'xy wash', accent: 'emerald', xyLinked: true },
 ];
@@ -66,8 +66,8 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
         return loopFx.stutter === '1/16';
       case 'roll32':
         return loopFx.stutter === '1/32';
-      case 'tapeStop':
-        return loopFx.tapeStop;
+      case 'delay':
+        return loopFx.delay;
       case 'flanger':
         return loopFx.flanger;
       case 'reverb':
@@ -94,8 +94,8 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
           const next: LoopStutterMode = active ? '1/32' : prev.stutter === '1/32' ? 'none' : prev.stutter;
           return { ...prev, stutter: next };
         }
-        case 'tapeStop':
-          return { ...prev, tapeStop: active };
+        case 'delay':
+          return { ...prev, delay: active };
         case 'flanger':
           return { ...prev, flanger: active };
         case 'reverb':
@@ -108,17 +108,18 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
     loopFx.hpFilter ||
     loopFx.lpFilter ||
     loopFx.stutter !== 'none' ||
-    loopFx.tapeStop ||
+    loopFx.delay ||
     loopFx.flanger ||
     loopFx.reverb;
 
-  const xyModActive = loopFx.hpFilter || loopFx.lpFilter || loopFx.flanger || loopFx.reverb;
+  const xyModActive =
+    loopFx.hpFilter || loopFx.lpFilter || loopFx.delay || loopFx.flanger || loopFx.reverb;
 
   const activeTokens: string[] = [];
   if (loopFx.hpFilter) activeTokens.push(`hp ${formatFreqShort(loopFx.hpCutoff)}`);
   if (loopFx.lpFilter) activeTokens.push(`lp ${formatFreqShort(loopFx.lpCutoff)}`);
   if (loopFx.stutter !== 'none') activeTokens.push(loopFx.stutter);
-  if (loopFx.tapeStop) activeTokens.push('stop');
+  if (loopFx.delay) activeTokens.push('delay');
   if (loopFx.flanger) activeTokens.push('flanger');
   if (loopFx.reverb) activeTokens.push('reverb');
 
@@ -153,7 +154,7 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className="te-rack rounded-xl px-2 py-1 lg:px-3 lg:py-2 flex flex-col justify-between gap-1 lg:gap-1.5 flex-1 min-h-[36px] overflow-hidden select-none"
+      className="te-rack rounded-xl px-2 py-1 lg:px-2.5 lg:py-1.5 flex flex-col justify-between gap-1 lg:gap-1.5 flex-1 min-h-[62px] overflow-hidden select-none"
     >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-1.5 shrink-0 leading-none">
@@ -266,7 +267,7 @@ export const LoopFxRack: React.FC<LoopFxRackProps> = ({
                 if (!latch) setPadState(pad.id, false);
               }}
               style={{ touchAction: 'none' }}
-              className={`rounded-lg px-2 py-0.5 flex flex-col items-start justify-center min-h-0 overflow-hidden transition-[filter,box-shadow,background] duration-100 ${accentClasses(
+              className={`h-full min-h-[22px] rounded-lg px-2 py-1 flex flex-col items-start justify-center overflow-hidden transition-[filter,box-shadow,background] duration-100 ${accentClasses(
                 pad.accent,
                 active
               )}`}
