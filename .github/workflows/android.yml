@@ -46,8 +46,8 @@ jobs:
 
       - name: Set Android asset base path
         run: sed -i "s|cudrumz/|./|" vite.config.ts
-      - name: Build web app
-        run: npm run build
+      - name: Build web assets
+        run: VITE_BASE_PATH=./ npm run build
 
       - name: Add Android platform
         run: npx cap add android
