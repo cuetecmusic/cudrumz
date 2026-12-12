@@ -17,17 +17,17 @@ jobs:
 
       - name: Extract source project
         run: |
-         rm -rf unpacked 
-         unzip -q Cudrumz-Pocket-Drum-Machine-v3.zip -d unpacked
+          rm -rf unpacked
+          unzip -q Cudrumz-Pocket-Drum-Machine-v3.zip -d unpacked
           rsync -a \
-  --exclude='.github/' \
-  --exclude='.aistudio/' \
-  unpacked/ ./
+            --exclude='.github/' \
+            --exclude='.aistudio/' \
+            unpacked/ ./
 
       - name: Commit source files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Move Cudrumz source into repository" || echo "No changes"
+          git commit -m "Update Cudrumz source" || echo "No changes"
           git push
