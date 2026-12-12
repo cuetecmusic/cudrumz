@@ -20,9 +20,9 @@ jobs:
          rm -rf unpacked 
          unzip -q Cudrumz-Pocket-Drum-Machine-v3.zip -d unpacked
           rsync -a \
-            --exclude='.github/' \
-            --exclude='.aistudio/' \
-            unpacked/cudrumz_build/ ./
+  --exclude='.github/' \
+  --exclude='.aistudio/' \
+  unpacked/ ./
 
       - name: Commit source files
         run: |
